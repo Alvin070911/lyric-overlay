@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Lyric Overlay — 控制面板</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div class="panel">
+
+  <header class="hd">
+    <div class="logo"><i></i>LYRIC <span>OVERLAY</span></div>
+    <div class="hd-btns">
+      <button id="btnToggleOverlay" class="ico" title="显示 / 隐藏歌词窗口 (Ctrl+Alt+H)">◐</button>
+      <button id="btnHidePanel" class="ico" title="隐藏面板 (Ctrl+Alt+L)">—</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button data-tab="lyrics" class="on">歌词</button>
+    <button data-tab="style">样式</button>
+    <button data-tab="win">窗口</button>
+    <button data-tab="export">导出</button>
+    <button data-tab="help">帮助</button>
+  </nav>
+
+  <main>
+    <!-- ============ 歌词 ============ -->
+    <section data-tab="lyrics" class="on">
+      <div class="card">
+        <div class="row">
+          <button id="btnOpenLyrics" class="pri grow">导入歌词 / 字幕</button>
+          <button id="btnPaste" class="ghost">粘贴</button>
+        </div>
+        <div class="hintline">支持 .lrc（网易云 / QQ 音乐）· .qrc · .yrc · .srt · .ass · .txt，也可直接拖文件到歌词窗口</div>
+      </div>
+
+      <div class="card">
+        <div class="meta">
+          <span id="lyTitle">未载入歌词</span>
+          <em id="lyInfo"></em>
+        </div>
+        <div class="bar" id="bar"><i id="fill"></i></div>
+        <div class="time"><span id="tCur">0:00</span><span id="tDur">0:00</span></div>
+        <div class="row">
+          <button id="btnPlay" class="pri grow">▶ 播放</button>
+          <button id="btnRestart" class="ghost">⟲</button>
+          <button id="btnAudio" class="ghost">音频</button>
+        </div>
+        <div class="row between">
+          <label class="mini">偏移 <b id="offsetV">0.00s</b></label>
+          <div class="row tight">
+            <button class="ghost sm" data-offset="-0.1">−.1</button>
+            <button class="ghost sm" data-offset="0.1">+.1</button>
+            <button class="ghost sm" id="btnOffsetReset">归零</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card grow">
+        <div class="sub">歌词预览 <em id="lyCount"></em></div>
+        <div class="list" id="lyList"><div class="empty">载入歌词后在此预览</div></div>
+        <div class="row" id="exportRow">
+          <button class="ghost grow" data-export="lrc">导出 LRC</button>
+          <button class="ghost grow" data-export="srt">导出 SRT</button>
+          <button class="ghost grow" data-export="ass">导出 ASS</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 样式 ============ -->
+    <section data-tab="style">
+      <div class="card">
+        <div class="sub">字体</div>
+        <label class="row">
+          <span>字体</span>
+          <select data-k="fontFamily" id="selFont">
+            <option value="Microsoft YaHei UI">微软雅黑 UI</option>
+            <option value="Microsoft YaHei">微软雅黑</option>
+            <option value="Source Han Sans SC">思源黑体</option>
+            <option value="Noto Sans SC">Noto Sans SC</option>
+            <option value="HarmonyOS Sans SC">HarmonyOS Sans</option>
+            <option value="MiSans">MiSans</option>
+            <option value="LXGW WenKai">霞鹜文楷</option>
+            <option value="SimHei">黑体</option>
+            <option value="SimSun">宋体</option>
+            <option value="KaiTi">楷体</option>
+            <option value="DengXian">等线</option>
+            <option value="Segoe UI">Segoe UI</option>
+            <option value="Arial">Arial</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>字号</span>
+          <input type="range" data-k="fontSize" min="12" max="110" step="1">
+          <b data-v="fontSize"></b>
+        </label>
+        <label class="row">
+          <span>字重</span>
+          <select data-k="fontWeight">
+            <option value="300">细 300</option>
+            <option value="400">常规 400</option>
+            <option value="500">中等 500</option>
+            <option value="600">半粗 600</option>
+            <option value="700">粗 700</option>
+            <option value="800">特粗 800</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>字间距</span>
+          <input type="range" data-k="letterSpacing" min="-0.05" max="0.4" step="0.005">
+          <b data-v="letterSpacing"></b>
+        </label>
+        <label class="row">
+          <span>行高</span>
+          <input type="range" data-k="lineHeight" min="1" max="2.2" step="0.02">
+          <b data-v="lineHeight"></b>
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="sub">颜色</div>
+        <label class="row">
+          <span>文字颜色</span>
+          <input type="color" data-k="colorHl">
+          <input type="text" class="hex" data-hex="colorHl" maxlength="7">
+        </label>
+        <div class="palette" id="palette">
+          <button data-c="#ffffff" style="--c:#ffffff"></button>
+          <button data-c="#ffe9a8" style="--c:#ffe9a8"></button>
+          <button data-c="#ffb3d1" style="--c:#ffb3d1"></button>
+          <button data-c="#a8e6ff" style="--c:#a8e6ff"></button>
+          <button data-c="#b8ffcf" style="--c:#b8ffcf"></button>
+          <button data-c="#d0b8ff" style="--c:#d0b8ff"></button>
+          <button data-c="#ffd2a8" style="--c:#ffd2a8"></button>
+          <button data-c="#7ef0e0" style="--c:#7ef0e0"></button>
+        </div>
+        <label class="row">
+          <span>未唱颜色</span>
+          <input type="color" data-k="colorMain">
+          <input type="text" class="hex" data-hex="colorMain" maxlength="7">
+        </label>
+        <label class="row">
+          <span>译文颜色</span>
+          <input type="color" data-k="colorTrans">
+          <input type="text" class="hex" data-hex="colorTrans" maxlength="7">
+        </label>
+        <label class="row">
+          <span>发光强度</span>
+          <input type="range" data-k="glow" min="0" max="2.5" step="0.05">
+          <b data-v="glow"></b>
+        </label>
+        <label class="row">
+          <span>描边</span>
+          <input type="range" data-k="stroke" min="0" max="6" step="0.25">
+          <b data-v="stroke"></b>
+        </label>
+        <label class="row">
+          <span>描边颜色</span>
+          <input type="color" data-k="strokeColor">
+          <input type="text" class="hex" data-hex="strokeColor" maxlength="7">
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="sub">排版</div>
+        <label class="row">
+          <span>对齐</span>
+          <select data-k="align">
+            <option value="center">居中</option>
+            <option value="left">左对齐</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>当前行放大</span>
+          <input type="range" data-k="activeScale" min="1" max="2" step="0.02">
+          <b data-v="activeScale"></b>
+        </label>
+        <label class="row">
+          <span>垂直位置</span>
+          <input type="range" data-k="anchorY" min="0.15" max="0.85" step="0.01">
+          <b data-v="anchorY"></b>
+        </label>
+        <label class="row">
+          <span>最大宽度</span>
+          <input type="range" data-k="maxWidth" min="30" max="95" step="1">
+          <b data-v="maxWidth"></b>
+        </label>
+        <label class="row">
+          <span>非当前行透明</span>
+          <input type="range" data-k="dimOpacity" min="0" max="0.8" step="0.01">
+          <b data-v="dimOpacity"></b>
+        </label>
+        <label class="row">
+          <span>滚动跟手</span>
+          <input type="range" data-k="scrollSpeed" min="2" max="20" step="0.5">
+          <b data-v="scrollSpeed"></b>
+        </label>
+        <label class="row check">
+          <input type="checkbox" data-k="showTranslation">
+          <span>显示译文</span>
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="sub">背景</div>
+        <label class="row">
+          <span>模式</span>
+          <select data-k="bgMode">
+            <option value="transparent">透明（用于视频合成）</option>
+            <option value="black">纯黑</option>
+            <option value="white">纯白</option>
+            <option value="green">绿幕</option>
+            <option value="custom">自定义颜色</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>背景色</span>
+          <input type="color" data-k="bgColor">
+          <input type="text" class="hex" data-hex="bgColor" maxlength="7">
+        </label>
+        <label class="row">
+          <span>背景不透明度</span>
+          <input type="range" data-k="bgOpacity" min="0" max="1" step="0.02">
+          <b data-v="bgOpacity"></b>
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <button class="ghost grow" id="btnResetStyle">重置样式</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 窗口 ============ -->
+    <section data-tab="win">
+      <div class="card">
+        <div class="sub">尺寸与位置</div>
+        <div class="grid2">
+          <label class="row"><span>宽</span><input type="number" data-win="w" min="200"></label>
+          <label class="row"><span>高</span><input type="number" data-win="h" min="120"></label>
+          <label class="row"><span>X</span><input type="number" data-win="x"></label>
+          <label class="row"><span>Y</span><input type="number" data-win="y"></label>
+        </div>
+        <div class="row">
+          <button class="ghost grow" id="btnCenter">水平居中</button>
+          <button class="ghost grow" id="btnBottom">贴底部</button>
+          <button class="ghost grow" id="btnApplyBounds">应用</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="sub">行为</div>
+        <label class="row check">
+          <input type="checkbox" data-k="lock">
+          <span>锁定位置（关闭后可拖动窗口）</span>
+        </label>
+        <label class="row check">
+          <input type="checkbox" data-k="clickThrough">
+          <span>鼠标穿透（不挡住其他窗口操作）</span>
+        </label>
+        <label class="row check">
+          <input type="checkbox" data-k="topmost">
+          <span>始终置顶</span>
+        </label>
+        <div class="row">
+          <button class="ghost grow" id="btnShowOverlay">显示歌词窗口</button>
+          <button class="ghost grow" id="btnHideOverlay">隐藏</button>
+        </div>
+        <div class="row">
+          <button class="ghost grow" id="btnQuit">退出程序</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 导出 ============ -->
+    <section data-tab="export">
+      <div class="card">
+        <div class="sub">透明视频导出</div>
+        <p class="note">逐帧渲染并编码为带 Alpha 通道的视频，可直接叠在画面或视频上。默认 1920 × 1080 / 60 FPS。</p>
+        <div class="grid2">
+          <label class="row"><span>尺寸</span>
+            <select data-exp="width">
+              <option value="1920">1920 × 1080</option>
+              <option value="1280">1280 × 720</option>
+              <option value="2560">2560 × 1440</option>
+              <option value="3840">3840 × 2160</option>
+            </select>
+          </label>
+          <label class="row"><span>帧率</span>
+            <select data-exp="fps">
+              <option value="60">60 FPS</option>
+              <option value="30">30 FPS</option>
+            </select>
+          </label>
+        </div>
+        <label class="row"><span>格式</span>
+          <select data-exp="format">
+            <option value="qtrle">QTRLE 动画 .mov（无损·体积小）</option>
+            <option value="prores">ProRes 4444 .mov（剪辑通用）</option>
+            <option value="png">PNG 序列（最通用·帧文件）</option>
+          </select>
+        </label>
+        <label class="row"><span>并发</span>
+          <select data-exp="lanes">
+            <option value="0">自动（推荐）</option>
+            <option value="2">2 路</option>
+            <option value="3">3 路</option>
+            <option value="4">4 路</option>
+            <option value="1">1 路（最省资源）</option>
+          </select>
+        </label>
+        <label class="row check">
+          <input type="checkbox" data-exp="transparent" checked>
+          <span>强制透明背景（忽略当前背景设置）</span>
+        </label>
+      </div>
+
+      <div class="card">
+        <div class="estline">
+          <span id="expDuration">时长 —</span>
+          <span id="expFrames">— 帧</span>
+          <span id="expSize">—</span>
+        </div>
+        <div class="bar"><i id="expFill"></i></div>
+        <div class="time"><span id="expStatus">准备就绪</span><span id="expPct"></span></div>
+        <div class="row">
+          <button class="pri grow" id="btnExport">开始导出</button>
+          <button class="ghost" id="btnExportCancel" disabled>取消</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="sub">说明</div>
+        <p>导出会按 CPU 核心数自动分几路并行渲染（每路一个隐藏窗口 + 一个编码器），跑满多核；机器卡顿时把「并发」调到 2–3 路即可。</p>
+        <p><b>QTRLE</b>：无损带 Alpha，纯文字画面压缩率很高，After Effects / Premiere / 达芬奇 / QuickTime 都能读。<br>
+        <b>ProRes 4444</b>：专业剪辑标准，体积更大、编码更慢。<br>
+        <b>PNG 序列</b>：每帧一张透明 PNG，任何软件都能用，文件数量较多。</p>
+        <p>如果导入剪辑软件后文字边缘发暗，把素材的 Alpha 解释改为「直通 / Straight」即可。</p>
+      </div>
+    </section>
+
+    <!-- ============ 帮助 ============ -->
+    <section data-tab="help">
+      <div class="card">
+        <div class="sub">快捷键（全局有效）</div>
+        <div class="keys">
+          <div><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd><span>显示 / 隐藏控制面板</span></div>
+          <div><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd><span>播放 / 暂停</span></div>
+          <div><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd><span>鼠标穿透开关</span></div>
+          <div><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd><span>打开歌词文件</span></div>
+          <div><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd><span>显示 / 隐藏歌词窗口</span></div>
+          <div><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd><span>字号 +/−</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="sub">录制 / 直播（保留透明通道）</div>
+        <p>OBS：添加「窗口采集」→ 选中本程序的歌词窗口（标题为歌名），在属性里勾选<b>允许透明度</b>，即可得到带 Alpha 的歌词层，直接叠加在视频或游戏画面上。</p>
+        <p>剪辑软件：如果软件不支持 Alpha 采集，把背景模式切换成 <b>绿幕</b>，用超级键抠像即可。</p>
+        <p>不锁位置时窗口会显示虚线框，按住任意位置即可拖动；调整好后再锁定，并开启鼠标穿透。</p>
+      </div>
+      <div class="card">
+        <div class="sub">支持的歌词格式</div>
+        <p><b>LRC</b> — 网易云音乐、QQ 音乐导出的歌词，支持同时间戳的翻译行、<code>[offset:]</code> 偏移、逐字 LRC。<br>
+        <b>QRC / YRC</b> — 逐字歌词，点亮精度最高。<br>
+        <b>SRT / ASS</b> — 常见字幕格式，多行字幕的第一行为原文、其余为译文。<br>
+        <b>TXT</b> — 纯文本，会自动按 3.2 秒一行平均分配时间轴。</p>
+        <p>文件编码自动识别（UTF-8 / GBK），中文不会乱码。</p>
+      </div>
+      <div class="card">
+        <div class="sub">导出透明视频</div>
+        <p>「导出」页可把当前歌词渲染成带 <b>Alpha 通道</b> 的视频：默认 1920 × 1080 / 60 FPS，背景完全透明，逐帧渲染，画面与预览完全一致。</p>
+        <p>QTRLE 与 ProRes 4444 都是 .mov，Premiere / After Effects / 达芬奇 / 剪映专业版都能读到透明通道；<b>如果边缘发暗或发灰</b>，把素材的 Alpha 解释改为「直通 / Straight」。</p>
+        <p>也可以在 OBS 里用「窗口采集 + 允许透明度」直接实时叠加，不必先导出。</p>
+      </div>
+      <div class="card">
+        <div class="sub">关于</div>
+        <p>Lyric Overlay 1.1 · 本地运行，不联网、不上传任何内容。视频编码使用内置 ffmpeg。</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- 粘贴对话框 -->
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <div class="modal-hd">粘贴歌词 / 字幕文本</div>
+    <textarea id="pasteArea" placeholder="把 LRC / SRT / 纯文本粘贴到这里…"></textarea>
+    <div class="row">
+      <button class="ghost grow" id="btnPasteCancel">取消</button>
+      <button class="pri grow" id="btnPasteOk">载入</button>
+    </div>
+  </div>
+</div>
+
+<script src="parser.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

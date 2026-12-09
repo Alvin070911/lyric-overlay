@@ -1,0 +1,208 @@
+/* ============================================================
+   overlay.css — 透明窗口滚动歌词
+   ============================================================ */
+
+:root {
+  --fs: 34px;
+  --fw: 700;
+  --ls: 0.04em;
+  --lh: 1.5;
+  --scale: 1.4;
+  --maxw: 72%;
+  --align: center;
+  --padding-x: 4%;
+  --c-main: #ffffff;
+  --c-hl: #ffffff;
+  --c-trans: #ffffff;
+  --glow-1: rgba(255, 255, 255, 0.55);
+  --glow-2: rgba(255, 255, 255, 0.28);
+  --glow-r1: 10px;
+  --glow-r2: 30px;
+  --stroke: 0px;
+  --stroke-c: #000000;
+  --dim: 0.34;
+  --hot: 1;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+body {
+  font-family: var(--font, "Microsoft YaHei UI"), "Microsoft YaHei", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 背景（透明 / 纯色 / 绿幕） */
+#bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: background-color .25s ease, backdrop-filter .25s ease;
+}
+
+/* 歌词容器 */
+#lyr {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity .8s ease;
+  -webkit-mask-image: linear-gradient(to bottom,
+      transparent 0%, #000 14%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom,
+      transparent 0%, #000 14%, #000 86%, transparent 100%);
+}
+
+#list {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  padding: 48vh 0;
+  will-change: transform;
+}
+
+.ln {
+  padding: var(--ln-pad, .34em) var(--padding-x);
+  opacity: 0;
+  transition: opacity .55s ease, filter .55s ease,
+              transform .75s cubic-bezier(.2, .8, .2, 1);
+  transform-origin: center center;
+  will-change: transform, opacity, filter;
+}
+
+.tx {
+  position: relative;
+  max-width: var(--maxw);
+  margin: 0 auto;
+  text-align: var(--align);
+  font-size: var(--fs);
+  font-weight: var(--fw);
+  line-height: var(--lh);
+  letter-spacing: var(--ls);
+  color: var(--c-main);
+  word-break: break-word;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, .55);
+  -webkit-text-stroke: var(--stroke) var(--stroke-c);
+  transform-origin: var(--align) center;
+}
+
+/* 逐字 */
+.tx span {
+  display: inline-block;
+  white-space: pre;
+  color: var(--c-main);
+  transition: color .26s ease, transform .32s cubic-bezier(.2, .8, .2, 1),
+              text-shadow .26s ease;
+  transform-origin: center bottom;
+}
+
+.ln.act .tx { transform: scale(var(--scale)); }
+.ln.act .tx span { color: var(--c-main-dim); }
+.ln.act .tx span.on {
+  color: var(--c-hl);
+  transform: translateY(-.06em);
+  text-shadow:
+    0 0 var(--glow-r1) var(--glow-1),
+    0 0 var(--glow-r2) var(--glow-2),
+    0 2px 10px rgba(0, 0, 0, .5);
+}
+.ln.act.hot .tx span.on {
+  text-shadow:
+    0 0 var(--glow-r1) var(--glow-1),
+    0 0 var(--glow-r2) var(--glow-2),
+    0 0 calc(var(--glow-r2) * 2) var(--glow-2),
+    0 2px 10px rgba(0, 0, 0, .5);
+}
+
+/* 译文：占位固定，避免放大后压到下一行 */
+.trans {
+  margin-top: .08em;
+  min-height: 1.38em;
+  text-align: var(--align);
+  font-size: .46em;
+  font-weight: 400;
+  letter-spacing: .02em;
+  line-height: 1.38;
+  color: var(--c-trans);
+  opacity: 0;
+  transform: translateY(-.12em);
+  transition: opacity .45s ease, transform .45s ease;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .6);
+  -webkit-text-stroke: var(--stroke) var(--stroke-c);
+  pointer-events: none;
+}
+.ln.act .trans.show { opacity: 1; transform: none; }
+body.no-trans .trans { display: none; }
+
+/* 空状态提示 */
+#hint {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  color: rgba(255, 255, 255, .5);
+  text-align: center;
+  pointer-events: none;
+  transition: opacity .5s ease;
+}
+#hint.hide { opacity: 0; }
+#hint .h1 { font-size: 20px; letter-spacing: .18em; font-weight: 600; }
+#hint .h2 { font-size: 12px; letter-spacing: .12em; opacity: .7; }
+#hint .h3 { font-size: 11px; letter-spacing: .1em; opacity: .45; margin-top: .6em; }
+
+/* 拖入高亮 */
+body.dropping::after {
+  content: "";
+  position: fixed;
+  inset: 8px;
+  border: 2px dashed rgba(255, 255, 255, .55);
+  border-radius: 14px;
+  z-index: 9;
+  pointer-events: none;
+}
+
+/* 编辑（解锁）状态：可拖动、显示边框 */
+body.editing,
+body.editing #lyr,
+body.editing #lyr *,
+body.editing #hint {
+  -webkit-app-region: drag;
+}
+body.editing::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  border: 1px dashed rgba(120, 200, 255, .55);
+  border-radius: 8px;
+  z-index: 8;
+  pointer-events: none;
+}
+body.editing #lyr { cursor: move; }
+
+/* 鼠标穿透时全部不可交互 */
+body.through { pointer-events: none; }
+
+/* 视频导出模式：所有过渡由帧驱动，CSS 动画全部关闭 */
+body.exporting *,
+body.exporting *::before,
+body.exporting *::after {
+  transition: none !important;
+  animation: none !important;
+}
+body.exporting #hint { display: none; }

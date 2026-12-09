@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lyric Overlay</title>
+<link rel="stylesheet" href="overlay.css">
+</head>
+<body>
+  <div id="bg"></div>
+  <div id="lyr"><div id="list"></div></div>
+  <div id="hint">
+    <div class="h1">拖入歌词文件</div>
+    <div class="h2">.lrc &nbsp;.qrc &nbsp;.yrc &nbsp;.srt &nbsp;.ass &nbsp;.txt</div>
+    <div class="h3">Ctrl + Alt + L 打开控制面板</div>
+  </div>
+  <audio id="au" preload="auto"></audio>
+  <script src="parser.js"></script>
+  <script src="overlay.js"></script>
+</body>
+</html>
