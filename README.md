@@ -1,5 +1,8 @@
 # 滚动歌词 Lyric Overlay
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey.svg)](../../releases)
+
 Windows 上的**透明背景滚动歌词**工具。逐字点亮、当前行放大发光、平滑滚动，可以叠在任何画面上，也可以导出带 Alpha 通道的透明视频。
 
 > 纯本地运行，不联网、不上传任何内容。
@@ -71,4 +74,6 @@ Electron 33 + 原生 JS，无框架。歌词渲染用 DOM + CSS（逐字 span + 
 
 ## License
 
-MIT
+[MIT](LICENSE) © 2026 Alvin070911
+
+可以自由使用、修改、分发，包括商业用途，保留版权声明即可。
