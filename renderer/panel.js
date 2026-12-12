@@ -25,6 +25,7 @@
     dimOpacity: (v) => Number(v).toFixed(2),
     scrollSpeed: (v) => Number(v).toFixed(1),
     bgOpacity: (v) => Math.round(v * 100) + '%',
+    volume: (v) => Math.round(Number(v) * 100) + '%',
   };
 
   const RESET_STYLE = {

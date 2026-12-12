@@ -247,6 +247,11 @@
     state = s;
     applyStyle(s);
 
+    // 音量（音频元素本身会记住，切歌后也保持）
+    const vol = typeof s.volume === 'number' ? s.volume : 1;
+    const v = Math.max(0, Math.min(1, vol));
+    if (au.volume !== v) au.volume = v;
+
     if (s.lyrics && s.lyrics.rev !== rev) {
       rev = s.lyrics.rev;
       try {

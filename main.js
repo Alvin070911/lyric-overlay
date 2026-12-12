@@ -63,6 +63,7 @@ const DEFAULT_STATE = {
   audioInfo: null,
   // 时间轴
   offset: 0,
+  volume: 1,
   // 窗口
   lock: true,
   clickThrough: false,

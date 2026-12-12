@@ -1,6 +1,6 @@
 {
   "name": "lyric-overlay",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "透明背景滚动歌词 — 逐字点亮 / 支持 LRC QRC YRC SRT ASS / 导出透明视频",
   "main": "main.js",
   "scripts": {
