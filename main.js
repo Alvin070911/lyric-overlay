@@ -71,6 +71,7 @@ const DEFAULT_STATE = {
   lock: true,
   clickThrough: false,
   topmost: true,
+  panelTop: false,
   win: null,
   // 内容
   lyrics: null,
@@ -281,7 +282,6 @@ function createPanel() {
     },
   });
   panelWin.setMenuBarVisibility(false);
-  try { panelWin.setAlwaysOnTop(true, 'screen-saver'); } catch (e) {}
   panelWin.loadFile(path.join(RENDERER, 'panel.html'));
   panelWin.once('ready-to-show', () => { panelWin.show(); panelWin.focus(); });
   panelWin.on('closed', () => { panelWin = null; });
@@ -326,6 +326,91 @@ const ALPHA_LUT = (() => {
 })();
 
 let exportJob = null;
+
+/* 导出渲染窗口池
+   反复新建/销毁透明窗口会让 Chromium 的渲染进程崩溃（render-process-gone exitCode 5），
+   表现为「第一次导出成功、第二次报无法创建渲染窗口」。所以同尺寸窗口用完不销毁，留着复用。 */
+const lanePools = new Map();   // 'WxH' -> [win, ...]
+const LANE_POOL_MAX = 4;
+
+function takeLaneWindow(width, height) {
+  const list = lanePools.get(width + 'x' + height);
+  if (!list) return null;
+  while (list.length) {
+    const w = list.pop();
+    if (w && !w.isDestroyed() && !w.webContents.isDestroyed()) return w;
+  }
+  return null;
+}
+
+function parkLaneWindow(win, width, height) {
+  const key = width + 'x' + height;
+  if (!lanePools.has(key)) lanePools.set(key, []);
+  const list = lanePools.get(key);
+  try {
+    if (list.length >= LANE_POOL_MAX) { win.destroy(); return; }
+    win.hide();
+    win.setOpacity(0);
+    list.push(win);
+  } catch (e) {
+    try { win.destroy(); } catch (e2) {}
+  }
+}
+
+function clearLanePools() {
+  for (const list of lanePools.values()) {
+    for (const w of list) { try { if (!w.isDestroyed()) w.destroy(); } catch (e) {} }
+  }
+  lanePools.clear();
+}
+
+async function createLaneWindow(width, height, index) {
+  const win = new BrowserWindow({
+    width, height,
+    x: 0, y: 0,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    show: false,
+    skipTaskbar: true,
+    focusable: false,
+    resizable: false,
+    movable: false,
+    fullscreenable: false,
+    title: 'Lyric Export',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  win.__lane = { crashed: false };
+  win.setContentSize(width, height);
+  win.setMenuBarVisibility(false);
+  win.webContents.on('render-process-gone', (e, d) => {
+    if (!win.__lane) return;
+    win.__lane.crashed = true;
+    console.error('[lane] 渲染进程崩溃', JSON.stringify(d));
+  });
+
+  let loaded = false;
+  for (let attempt = 0; attempt < 3 && !loaded; attempt++) {
+    try {
+      await win.loadFile(path.join(RENDERER, 'overlay.html'), { query: { export: '1' } });
+      loaded = true;
+    } catch (e) {
+      console.error('[export] loadFile 失败', attempt, e && e.message);
+      if (attempt === 2) {
+        try { win.destroy(); } catch (e2) {}
+        throw new Error('无法创建渲染窗口，请重启程序后再试（' + (e && e.message) + '）');
+      }
+      await sleep(500);
+    }
+  }
+  return win;
+}
 
 // 用 ffmpeg 读原始采样率并解成单声道 float32，供频谱分析（decodeAudioData 会重采样，拿不到真实采样率）
 function readAudioPcm(file) {
@@ -477,18 +562,26 @@ async function startExport(opts) {
   if (!fs.existsSync(FFMPEG)) {
     return { ok: false, error: '缺少 bin/ffmpeg.exe，无法导出视频（可改用 PNG 序列）' };
   }
-  if (!state.lyrics) return { ok: false, error: '还没有载入歌词' };
+  if (!state.lyrics && opts.what !== 'spectrum') return { ok: false, error: '还没有载入歌词' };
 
   const format = opts.format === 'prores' ? 'prores' : opts.format === 'png' ? 'png' : 'qtrle';
+  const what = opts.what === 'lyrics' ? 'lyrics' : opts.what === 'spectrum' ? 'spectrum' : 'all';
+  if (what === 'spectrum' && !(spectrumCache && state.audio)) {
+    return { ok: false, error: '没有频谱数据：先导入音频，等频谱分析完成后再导出' };
+  }
   const width = [1280, 1920, 2560, 3840].includes(opts.width) ? opts.width : 1920;
   const height = Math.round((width * 9) / 16);
   const fps = opts.fps === 30 ? 30 : 60;
 
-  const dur = await exportLyricsDuration();
+  // 仅频谱时按音频时长导出（歌词可能比歌短）
+  const audioDur = (what === 'spectrum' && state.audioInfo && state.audioInfo.duration) || 0;
+  const dur = audioDur > 0 ? audioDur : await exportLyricsDuration();
   if (!dur) return { ok: false, error: '歌词时长为 0，无法导出' };
   const total = Math.max(1, Math.ceil(dur * fps));
 
-  const baseName = ((state.lyrics.name || 'lyrics').replace(/\.[^.]+$/, '') || 'lyrics') + '_歌词';
+  const srcName = (state.lyrics && state.lyrics.name) || (state.audio && state.audio.name) || 'spectrum';
+  const suffix = what === 'spectrum' ? '_频谱' : '_歌词';
+  const baseName = (srcName.replace(/\.[^.]+$/, '') || 'lyrics') + suffix;
 
   let outPath = typeof opts.outPath === 'string' ? opts.outPath : '';
   if (!outPath && format === 'png') {
@@ -542,6 +635,8 @@ async function startExport(opts) {
     offset: state.offset || 0,
     uiScale,
     spectrum: (spectrumCache && state.audio && spectrumCache.key === state.audio.url) ? spectrumCache : null,
+    exportWhat: what,
+    specOn: what === 'lyrics' ? false : state.specOn,
   });
 
   const per = Math.ceil(total / lanes);
@@ -676,47 +771,18 @@ async function runLaneOnce(cfg) {
   let ff = null;
   let stderrBuf = '';
   let done = 0;
-  let crashed = false;
 
   try {
-    win = new BrowserWindow({
-      width, height,
-      x: 0, y: 0,
-      frame: false,
-      transparent: true,
-      backgroundColor: '#00000000',
-      hasShadow: false,
-      show: false,
-      skipTaskbar: true,
-      focusable: false,
-      resizable: false,
-      movable: false,
-      fullscreenable: false,
-      title: 'Lyric Export',
-      webPreferences: {
-        preload: path.join(__dirname, 'preload.js'),
-        contextIsolation: true,
-        nodeIntegration: false,
-        backgroundThrottling: false,
-      },
-    });
-    win.setContentSize(width, height);
-    win.setMenuBarVisibility(false);
+    win = takeLaneWindow(width, height);
+    if (win) {
+      win.__lane = { crashed: false };
+      try { win.setContentSize(width, height); } catch (e) {}
+    } else {
+      win = await createLaneWindow(width, height, index);
+    }
     if (!job.wins) job.wins = [];
     job.wins.push(win);
-    win.webContents.on('render-process-gone', () => { crashed = true; });
 
-    // 连续大量创建/销毁透明窗口后，Chromium 偶尔会拒绝加载，重试几次通常就好了
-    let loaded = false;
-    for (let attempt = 0; attempt < 3 && !loaded; attempt++) {
-      try {
-        await win.loadFile(path.join(RENDERER, 'overlay.html'), { query: { export: '1' } });
-        loaded = true;
-      } catch (e) {
-        if (attempt === 2) throw new Error('无法创建渲染窗口，请重启程序后再试');
-        await sleep(500);
-      }
-    }
     win.webContents.send('state', exportState);
     win.setOpacity(0);
     win.setIgnoreMouseEvents(true);
@@ -770,6 +836,7 @@ async function runLaneOnce(cfg) {
     if (code !== 0) throw new Error('ffmpeg 退出码 ' + code + '：' + stderrBuf.slice(-400));
     return { done };
   } catch (e) {
+    const crashed = !!(win && win.__lane && win.__lane.crashed);
     if (!crashed) job.cancel = true;
     e.crashed = crashed;
     e.written = done;
@@ -778,7 +845,11 @@ async function runLaneOnce(cfg) {
     throw e;
   } finally {
     if (ff && ff.exitCode === null) { try { ff.kill('SIGKILL'); } catch (e) {} }
-    if (win && !win.isDestroyed()) { try { win.destroy(); } catch (e) {} }
+    if (win && !win.isDestroyed()) {
+      // 崩溃过或本次取消：直接销毁；否则放回池子复用
+      if (job.cancel || (win.__lane && win.__lane.crashed)) { try { win.destroy(); } catch (e) {} }
+      else parkLaneWindow(win, width, height);
+    }
   }
 }
 
@@ -848,6 +919,7 @@ function setupIPC() {
     if (!p || typeof p !== 'object') return;
     Object.assign(state, p);
     if ('topmost' in p && overlayWin) overlayWin.setAlwaysOnTop(!!state.topmost, 'screen-saver');
+    if ('panelTop' in p && panelWin && !panelWin.isDestroyed()) panelWin.setAlwaysOnTop(!!state.panelTop);
     if ('clickThrough' in p) applyClickThrough(state.clickThrough);
     if ('lock' in p) { /* overlay css 会响应 */ }
     broadcast();
@@ -986,6 +1058,6 @@ if (!gotLock) {
     }
     writeState();
   });
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('will-quit', () => { globalShortcut.unregisterAll(); clearLanePools(); });
   app.on('window-all-closed', () => app.quit());
 }

@@ -210,6 +210,10 @@ body.editing #lyr { cursor: move; }
 }
 body.spec-on #spec { display: block; }
 
+/* 仅导出频谱：歌词隐藏（保留布局，不影响滚动计算） */
+body.solo-spec #lyr { opacity: 0 !important; visibility: hidden; }
+body.solo-spec #hint { display: none; }
+
 /* 鼠标穿透时全部不可交互 */
 body.through { pointer-events: none; }
 

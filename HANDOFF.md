@@ -227,6 +227,8 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 | 失败删了用户原文件 | 重新导出失败时把上一次的成品删了（真出过事故） | 只写临时文件，成功才 rename |
 | `ELECTRON_RUN_AS_NODE` 环境变量 | 启动报 `Cannot read properties of undefined (reading 'commandLine')` | 某些 agent 终端会注入这个变量，启动 Electron 前要 unset |
 | 打包后 ffmpeg 找不到 | asar 里的 exe 不能直接 spawn | `app.isPackaged ? resourcesPath/ffmpeg.exe : bin/ffmpeg.exe` + `extraResources` |
+| **连续导出第二次必崩** | 第一次导出成功，第二次 `loadFile` 报 `ERR_FAILED (-2)`，`render-process-gone exitCode 5`——销毁透明窗口后新建同 URL 窗口，渲染进程起不来 | 改成**窗口池**：同尺寸的隐藏窗口用完 `hide()` 放回 `lanePools`，下次直接复用、不再新建进程（`parkLaneWindow` / `takeLaneWindow`，`will-quit` 时 `clearLanePools`） |
+| 音频改路径后「解码失败：Invalid argument」 | 用户把音频文件夹改名/移动，ffmpeg 打不开，报错信息很不直观 | 只要重新导入一次音频即可；`readAudioPcm` 的错误文本可以更明确（待办） |
 
 ---
 

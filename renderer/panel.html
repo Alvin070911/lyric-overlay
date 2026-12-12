@@ -345,7 +345,11 @@
         </label>
         <label class="row check">
           <input type="checkbox" data-k="topmost">
-          <span>始终置顶</span>
+          <span>歌词窗口始终置顶</span>
+        </label>
+        <label class="row check">
+          <input type="checkbox" data-k="panelTop">
+          <span>控制面板置顶（默认关，不挡其他窗口）</span>
         </label>
         <div class="row">
           <button class="ghost grow" id="btnShowOverlay">显示歌词窗口</button>
@@ -378,6 +382,13 @@
             </select>
           </label>
         </div>
+        <label class="row"><span>内容</span>
+          <select data-exp="what">
+            <option value="all">歌词 + 频谱</option>
+            <option value="lyrics">仅歌词</option>
+            <option value="spectrum">仅频谱（柱子铺满整帧）</option>
+          </select>
+        </label>
         <label class="row"><span>格式</span>
           <select data-exp="format">
             <option value="qtrle">QTRLE 动画 .mov（无损·体积小）</option>

@@ -146,9 +146,14 @@
     root.style.setProperty('--glow-r2', (26 * g * k).toFixed(1) + 'px');
 
     // 频谱条带：占底部一条，歌词区相应上移（没音频时不占位）
-    const showSpec = !!s.specOn && (s.specHeight || 0) > 0 && !!(s.audio || s.spectrum);
-    root.style.setProperty('--spec-h', (showSpec ? Math.max(8, Math.round(s.specHeight * k)) : 0) + 'px');
+    // 仅导出频谱时：条带铺满整帧、歌词隐藏
+    const soloSpec = EXPORT_MODE && s.exportWhat === 'spectrum';
+    const hasSpecData = !!(s.audio || s.spectrum);
+    const showSpec = soloSpec ? hasSpecData : (!!s.specOn && (s.specHeight || 0) > 0 && hasSpecData);
+    const specHpx = soloSpec ? window.innerHeight : Math.max(8, Math.round((s.specHeight || 0) * k));
+    root.style.setProperty('--spec-h', (showSpec ? specHpx : 0) + 'px');
     document.body.classList.toggle('spec-on', showSpec);
+    document.body.classList.toggle('solo-spec', soloSpec);
     specColor = (s.specColor && s.specColor !== 'auto') ? s.specColor : s.colorHl;
     specAlpha = typeof s.specOpacity === 'number' ? s.specOpacity : 0.9;
     specShowScale = !!s.specShowScale;

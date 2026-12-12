@@ -112,8 +112,9 @@
     if (maxEl && maxEl !== document.activeElement) maxEl.value = s.specMaxHz ? s.specMaxHz : '';
 
     const el = $('#audioInfo');
-    if (!s.audio) { el.textContent = '音源 未加载（频谱只有导入音频后才会动）'; return; }
+    if (!s.audio) { window.__audioInfo = null; el.textContent = '音源 未加载（频谱只有导入音频后才会动）'; return; }
     const ai = s.audioInfo;
+    window.__audioInfo = ai || null;
     if (!ai) { el.textContent = '音源 分析中…'; return; }
     const khz = (ai.sampleRate / 1000).toFixed(1);
     const ch = ai.channels === 1 ? '单声道' : ai.channels === 2 ? '立体声' : ai.channels + ' 声道';
@@ -555,6 +556,7 @@
       width: parseInt($('[data-exp="width"]').value, 10),
       fps: parseInt($('[data-exp="fps"]').value, 10),
       format: $('[data-exp="format"]').value,
+      what: $('[data-exp="what"]').value,
       lanes: parseInt($('[data-exp="lanes"]').value, 10) || 0,
       transparent: $('[data-exp="transparent"]').checked,
     };
@@ -562,7 +564,8 @@
 
   function refreshEstimate() {
     const o = expOpts();
-    const dur = songDur || 0;
+    const ai = window.__audioInfo;
+    const dur = (o.what === 'spectrum' && ai && ai.duration) ? ai.duration : (songDur || 0);
     const frames = Math.ceil(dur * o.fps);
     const k = Math.pow(o.width / 1920, 2) * (o.fps / 60);
     let bytes;
