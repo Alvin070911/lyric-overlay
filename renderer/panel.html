@@ -238,6 +238,20 @@
           <b data-v="specHeight"></b>
         </label>
         <div class="row">
+          <span>范围</span>
+          <input type="number" class="num" data-k="specMinHz" min="0" max="20000" step="1">
+          <span class="unit">—</span>
+          <input type="number" class="num" data-k="specMaxHz" min="0" max="96000" step="100" placeholder="自动">
+          <span class="unit">Hz</span>
+        </div>
+        <label class="row">
+          <span>刻度</span>
+          <select data-k="specScale">
+            <option value="log">对数（音乐推荐）</option>
+            <option value="linear">线性（可画到 0Hz）</option>
+          </select>
+        </label>
+        <div class="row">
           <span>颜色</span>
           <label class="check" style="flex:0 0 auto">
             <input type="checkbox" id="specColorAuto">

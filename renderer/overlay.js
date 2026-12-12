@@ -30,7 +30,9 @@
   let anyTrans = false;
 
   // 频谱
-  let specData = null;        // {sampleRate, channels, bands, fps, frames, data:Uint8Array}
+  let specData = null;        // 显示用的分频结果 {bands,frames,data,lo,hi}
+  let specRaw = null;         // 完整幅度谱，改区间时直接复用
+  let specRangeKey = '';
   let specColor = '#ffffff';
   let specAlpha = 0.9;
   let specDecay = 1;          // 暂停时衰减到 0
@@ -280,12 +282,13 @@
         hasAudio = false;
         au.removeAttribute('src');
         au.load();
-        if (!EXPORT_MODE) { specData = null; specKey = ''; }
+        if (!EXPORT_MODE) { specData = null; specRaw = null; specKey = ''; specRangeKey = ''; }
       }
     }
 
     // 导出窗口直接用主进程发来的频谱表，不重新解码（放在音频分支之后，避免被清掉）
     if (EXPORT_MODE && s.spectrum) specData = s.spectrum;
+    else applySpecRange(s);
 
     if (prev && prev.activeScale !== s.activeScale) measure();
     if (prev && (prev.fontFamily !== s.fontFamily || prev.fontSize !== s.fontSize ||
@@ -425,6 +428,7 @@
   const SPEC_BANDS = 64;
   const SPEC_FPS = 60;
   const SPEC_N = 2048;
+  const SPEC_BINS = SPEC_N / 2;
 
   // 固定长度 2048 的 radix-2 FFT + 汉宁窗
   const specFFT = (() => {
@@ -474,24 +478,18 @@
 
   function ensureSpectrum(url) {
     if (EXPORT_MODE || specBusy || !url) return;
-    if (specData && specData.key === url) return;
+    if (specRaw && specRaw.key === url) {
+      applySpecRange(state);
+      return;
+    }
     specKey = url;
     specBusy = true;
     analyzeSpectrum(url)
       .then((t) => {
         if (!t || specKey !== url) return;
-        specData = t;
-        // 交给主进程缓存，导出窗口直接复用，不重复解码
-        window.lo.setSpectrum({
-          key: url,
-          sampleRate: t.sampleRate,
-          channels: t.channels,
-          duration: t.duration,
-          bands: t.bands,
-          fps: t.fps,
-          frames: t.frames,
-          data: t.data,
-        });
+        specRaw = t;
+        specRangeKey = '';
+        applySpecRange(state);
       })
       .catch((e) => console.warn('频谱分析失败：', e && e.message))
       .finally(() => { specBusy = false; });
@@ -503,58 +501,34 @@
 
     const sr = info.sampleRate;
     const pcm = info.pcm;
-    const nyq = sr / 2;
-    const bands = SPEC_BANDS;
     const frames = Math.max(1, Math.floor(info.duration * SPEC_FPS));
     const hop = sr / SPEC_FPS;
+    const bins = SPEC_BINS;
 
-    // 20Hz → Nyquist 的对数分段
-    const edge = new Uint16Array(bands + 1);
-    for (let b = 0; b <= bands; b++) {
-      const f = 20 * Math.pow(nyq / 20, b / bands);
-      edge[b] = Math.min(SPEC_N / 2 - 2, Math.max(1, Math.round((f / nyq) * (SPEC_N / 2))));
-    }
-    for (let b = 1; b <= bands; b++) {
-      if (edge[b] <= edge[b - 1]) edge[b] = edge[b - 1] + 1;
-    }
-
-    const raw = new Float32Array(frames * bands);
+    // 每次 FFT 留下整条幅度谱，具体怎么分频段留给 buildBands 决定（改区间不用重新分析）
+    const raw = new Float32Array(frames * bins);
     for (let fi = 0; fi < frames; fi++) {
       if (specKey !== url) return null;
       const { re, im } = specFFT(pcm, Math.round(fi * hop));
-      const off = fi * bands;
-      for (let b = 0; b < bands; b++) {
-        let m = 0;
-        const s = edge[b], e = edge[b + 1];
-        for (let k = s; k < e; k++) {
-          const p = re[k] * re[k] + im[k] * im[k];
-          if (p > m) m = p;
-        }
-        raw[off + b] = Math.sqrt(m);
+      const off = fi * bins;
+      for (let k = 1; k < bins; k++) {
+        raw[off + k] = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
       }
       if ((fi & 63) === 0) await new Promise((r) => setTimeout(r, 0));
     }
 
-    // 归一化基准取 98% 分位，避免个别爆音把整体压暗
+    // 归一化基准取 92% 分位，避免个别爆音把整体压暗
     const sample = [];
     for (let i = 0; i < raw.length; i += 37) sample.push(raw[i]);
     sample.sort((a, b) => a - b);
     let base = sample[Math.floor(sample.length * 0.92)] || 0;
     if (!(base > 1e-6)) base = Math.max(1e-6, sample[sample.length - 1] || 1e-6);
 
-    // 时间维度平滑（慢衰减），保证任意帧可独立取值
-    const data = new Uint8Array(frames * bands);
-    const decay = Math.exp(-1 / (0.13 * SPEC_FPS));
-    const prevRow = new Float32Array(bands);
-    for (let fi = 0; fi < frames; fi++) {
-      const off = fi * bands;
-      for (let b = 0; b < bands; b++) {
-        let v = raw[off + b] / base;
-        if (fi > 0 && prevRow[b] * decay > v) v = prevRow[b] * decay;
-        if (v > 1) v = 1;
-        prevRow[b] = v;
-        data[off + b] = Math.round(255 * Math.pow(v, 0.8));
-      }
+    const mag = new Uint8Array(frames * bins);
+    for (let i = 0; i < raw.length; i++) {
+      let v = raw[i] / base;
+      if (v > 1) v = 1;
+      mag[i] = Math.round(255 * Math.pow(v, 0.8));
     }
 
     return {
@@ -562,11 +536,98 @@
       sampleRate: sr,
       channels: info.channels,
       duration: info.duration,
-      bands,
       fps: SPEC_FPS,
       frames,
-      data,
+      bins,
+      mag,
     };
+  }
+
+  // 按用户设定的区间和刻度，把幅度谱聚成 N 根柱子
+  function buildBands(raw, minHz, maxHz, scale) {
+    const bands = SPEC_BANDS;
+    const nyq = raw.sampleRate / 2;
+    const bins = raw.bins;
+    let lo = Math.max(0, Math.min(nyq - 5, Number(minHz) || 0));
+    let hi = Number(maxHz) > 0 ? Math.min(nyq, Number(maxHz)) : nyq;
+    if (hi < lo + 5) hi = Math.min(nyq, lo + 5);
+    if (scale !== 'linear' && lo < 1) lo = 1;   // 对数刻度在 0 处不成立
+
+    const f2bin = (f) => Math.max(0, Math.min(bins - 1, Math.round((f / nyq) * bins)));
+    const edge = new Uint16Array(bands + 1);
+    for (let b = 0; b <= bands; b++) {
+      const r = b / bands;
+      const f = scale === 'linear' ? lo + (hi - lo) * r : lo * Math.pow(hi / lo, r);
+      edge[b] = f2bin(f);
+    }
+    for (let b = 1; b <= bands; b++) {
+      if (edge[b] <= edge[b - 1]) edge[b] = Math.min(bins - 1, edge[b - 1] + 1);
+    }
+
+    const frames = raw.frames;
+    const data = new Uint8Array(frames * bands);
+    const decay = Math.exp(-1 / (0.13 * raw.fps));
+    const prevRow = new Float32Array(bands);
+    for (let fi = 0; fi < frames; fi++) {
+      const off = fi * bands;
+      const moff = fi * bins;
+      for (let b = 0; b < bands; b++) {
+        let m = 0;
+        const s = edge[b], e = edge[b + 1];
+        for (let k = s; k < e; k++) {
+          const v = raw.mag[moff + k];
+          if (v > m) m = v;
+        }
+        let v = m / 255;
+        if (fi > 0 && prevRow[b] * decay > v) v = prevRow[b] * decay;
+        prevRow[b] = v;
+        data[off + b] = Math.round(255 * v);
+      }
+    }
+
+    return {
+      key: raw.key,
+      sampleRate: raw.sampleRate,
+      channels: raw.channels,
+      duration: raw.duration,
+      bands,
+      fps: raw.fps,
+      frames,
+      data,
+      lo,
+      hi,
+      scale,
+    };
+  }
+
+  function pushSpectrum() {
+    if (!specData) return;
+    window.lo.setSpectrum({
+      key: specData.key,
+      sampleRate: specData.sampleRate,
+      channels: specData.channels,
+      duration: specData.duration,
+      bands: specData.bands,
+      fps: specData.fps,
+      frames: specData.frames,
+      lo: specData.lo,
+      hi: specData.hi,
+      scale: specData.scale,
+      data: specData.data,
+    });
+  }
+
+  // 区间/刻度变了就重新聚合（不重新解码和 FFT）
+  function applySpecRange(s) {
+    if (EXPORT_MODE || !specRaw) return;
+    const minHz = Number(s.specMinHz) || 0;
+    const maxHz = Number(s.specMaxHz) || 0;
+    const scale = s.specScale === 'linear' ? 'linear' : 'log';
+    const key = minHz + '|' + maxHz + '|' + scale;
+    if (key === specRangeKey) return;
+    specRangeKey = key;
+    specData = buildBands(specRaw, minHz, maxHz, scale);
+    pushSpectrum();
   }
 
   window.__specInfo = () => (specData ? {
@@ -574,6 +635,9 @@
     frames: specData.frames,
     fps: specData.fps,
     rate: specData.sampleRate,
+    lo: specData.lo,
+    hi: specData.hi,
+    sc: specData.scale,
     scale: specShowScale,
     k: specK,
     type: specData.data && specData.data.constructor && specData.data.constructor.name,
@@ -630,6 +694,11 @@
     specCtx.globalAlpha = 1;
 
     if (specShowScale && specData.sampleRate) {
+      const loF = Number(specData.lo) >= 0 ? Number(specData.lo) : 20;
+      const hiF = Number(specData.hi) > 0 ? Number(specData.hi) : specData.sampleRate / 2;
+      const fmt = (f) => (f < 1000
+        ? (f < 10 ? f.toFixed(1) : String(Math.round(f))) + ' Hz'
+        : (f / 1000).toFixed(f < 10000 ? 1 : 0) + ' kHz');
       const fs = Math.max(11, Math.min(22, Math.round(H * 0.08 * specK)));
       specCtx.font = `${fs}px "Microsoft YaHei UI", sans-serif`;
       specCtx.lineWidth = Math.max(2, Math.round(2.5 * specK));
@@ -640,12 +709,11 @@
       const pad = Math.max(5, Math.round(7 * specK));
       const y = H - pad * 0.5;
       specCtx.textAlign = 'left';
-      specCtx.strokeText('20 Hz', pad, y);
-      specCtx.fillText('20 Hz', pad, y);
+      specCtx.strokeText(fmt(loF), pad, y);
+      specCtx.fillText(fmt(loF), pad, y);
       specCtx.textAlign = 'right';
-      const label = (specData.sampleRate / 2000).toFixed(1) + ' kHz';
-      specCtx.strokeText(label, W - pad, y);
-      specCtx.fillText(label, W - pad, y);
+      specCtx.strokeText(fmt(hiF), W - pad, y);
+      specCtx.fillText(fmt(hiF), W - pad, y);
       specCtx.globalAlpha = 1;
     }
   }

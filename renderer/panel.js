@@ -106,24 +106,31 @@
     pick.disabled = auto;
     if (!auto) pick.value = s.specColor;
 
+    const maxEl = $('[data-k="specMaxHz"]');
+    if (maxEl && maxEl !== document.activeElement) maxEl.value = s.specMaxHz ? s.specMaxHz : '';
+
     const el = $('#audioInfo');
     if (!s.audio) { el.textContent = '音源 未加载（频谱只有导入音频后才会动）'; return; }
     const ai = s.audioInfo;
     if (!ai) { el.textContent = '音源 分析中…'; return; }
     const khz = (ai.sampleRate / 1000).toFixed(1);
     const ch = ai.channels === 1 ? '单声道' : ai.channels === 2 ? '立体声' : ai.channels + ' 声道';
-    el.textContent = `音源 ${khz} kHz · ${ch} · ${fmtTime(ai.duration)}`;
+    const fmtHz = (f) => (f < 1000 ? (f < 10 ? f.toFixed(1) : String(Math.round(f))) + ' Hz'
+      : (f / 1000).toFixed(f < 10000 ? 1 : 0) + ' kHz');
+    const range = (ai.lo != null && ai.hi) ? ` · ${fmtHz(ai.lo)}–${fmtHz(ai.hi)} ${ai.scale === 'linear' ? '线性' : '对数'}` : '';
+    el.textContent = `音源 ${khz} kHz · ${ch} · ${fmtTime(ai.duration)}${range}`;
   }
 
   /* ---------------- 事件绑定 ---------------- */
   function bindControls() {
     $$('[data-k]').forEach((el) => {
       const k = el.dataset.k;
-      const ev = (el.tagName === 'SELECT' || el.type === 'checkbox') ? 'change' : 'input';
+      const ev = (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'number') ? 'change' : 'input';
       el.addEventListener(ev, () => {
         let v;
         if (el.type === 'checkbox') v = el.checked;
-        else if (el.type === 'range' || el.type === 'number') v = parseFloat(el.value);
+        else if (el.type === 'number') v = el.value.trim() === '' ? 0 : parseFloat(el.value);
+        else if (el.type === 'range') v = parseFloat(el.value);
         else v = el.value;
         patch({ [k]: v });
       });

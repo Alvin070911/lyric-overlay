@@ -53,7 +53,9 @@ const DEFAULT_STATE = {
   // 底部频谱
   specOn: true,
   specHeight: 72,
-  specBands: 48,
+  specMinHz: 20,
+  specMaxHz: 0,
+  specScale: 'log',
   specColor: 'auto',
   specOpacity: 0.9,
   specShowScale: false,
@@ -927,7 +929,14 @@ function setupIPC() {
   ipcMain.on('spectrum:set', (e, d) => {
     if (!d || !d.data || !d.key) return;
     spectrumCache = d;
-    state.audioInfo = { sampleRate: d.sampleRate, channels: d.channels, duration: d.duration };
+    state.audioInfo = {
+      sampleRate: d.sampleRate,
+      channels: d.channels,
+      duration: d.duration,
+      lo: d.lo,
+      hi: d.hi,
+      scale: d.scale,
+    };
     broadcast();
   });
 }

@@ -256,6 +256,8 @@ input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:foc
   box-shadow: 0 0 0 3px rgba(157, 140, 255, .1);
 }
 input.hex { flex: 0 0 78px; font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+input.num { flex: 0 0 62px; padding: 6px 6px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; }
+.unit { font-size: 11px; color: #6f7488; flex: 0 0 auto; }
 select { flex: 1 1 auto; cursor: pointer; }
 
 input[type="checkbox"] {

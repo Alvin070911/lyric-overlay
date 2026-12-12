@@ -145,7 +145,9 @@ window.__specInfo()           // 频谱表状态，调试用
 ### 底部频谱（v1.2 新增）
 
 - **数据必须预分析**，不能用 `AnalyserNode` 实时取——导出是离屏逐帧渲染，没有实时音频，取不到值
-- 流程：`lo.audioPcm()` → 主进程用 ffmpeg `-i` 读**原始采样率**（decodeAudioData 会重采样到上下文采样率，拿不到真值）→ `-ac 1 -f f32le` 解码成单声道 → 渲染进程做 2048 点 FFT（汉宁窗，60fps 一帧一次）→ 按对数边界聚成 64 段 → 归一化（p92）+ 时间平滑 → `Uint8Array` 表
+- 流程：`lo.audioPcm()` → 主进程用 ffmpeg `-i` 读**原始采样率**（decodeAudioData 会重采样到上下文采样率，拿不到真值）→ `-ac 1 -f f32le` 解码成单声道 → 渲染进程做 2048 点 FFT（汉宁窗，60fps 一帧一次）→ 归一化（p92）→ 存**整条幅度谱**（1024 bins/帧，`specRaw`，约 16MB）
+- 显示用的 64 根柱子由 `buildBands(raw, minHz, maxHz, scale)` 现算：改区间/刻度只重新聚合，不重新解码和 FFT（约 50ms）
+- 区间参数：`specMinHz`（可 0）/ `specMaxHz`（0 = 自动到 Nyquist）/ `specScale`（log / linear）。**对数刻度下 min 会被夹到 1Hz**——0 在对数轴上不成立，要真正的 0Hz 得用线性
 - 表通过 `spectrum:set` 交给主进程缓存，导出时挂到 `exportState.spectrum`，各 lane 直接复用，不重复解码
 - **坑**：`exportState` 里 `audio: null`，`applyState` 的音频分支会把 `specData` 清空 → 赋值必须放在音频分支**之后**，且导出模式跳过清空
 - **坑**：`<canvas>` 是替换元素，`width:auto` 时用固有宽度而非 `left/right` 撑开 → CSS 必须写 `width: 100%`，否则第一帧定宽后就再也铺不满
