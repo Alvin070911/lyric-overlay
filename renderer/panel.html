@@ -272,6 +272,12 @@
           <b data-v="specGain"></b>
         </label>
         <div class="hintline">顶上发平就是灵敏度太高了，往左拉一点；内置软削波，峰值会平滑收口、不会硬切</div>
+        <div class="sub" style="margin:10px 0 6px">频段灵敏度（拖动曲线）</div>
+        <canvas id="specCurve" class="curve"></canvas>
+        <div class="row between" style="margin-top:6px">
+          <span class="mini" id="curveRange">低频 ← → 高频</span>
+          <button class="ghost sm" id="btnCurveReset">拉平</button>
+        </div>
         <div class="row">
           <span>颜色</span>
           <label class="check" style="flex:0 0 auto">

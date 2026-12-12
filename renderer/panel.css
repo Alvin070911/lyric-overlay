@@ -460,3 +460,15 @@ code {
   -webkit-user-select: text;
   user-select: text;
 }
+
+/* 频段灵敏度曲线 */
+.curve {
+  display: block;
+  width: 100%;
+  height: 88px;
+  background: #12141b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: crosshair;
+  touch-action: none;
+}

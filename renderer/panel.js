@@ -121,6 +121,21 @@
       : (f / 1000).toFixed(f < 10000 ? 1 : 0) + ' kHz');
     const range = (ai.lo != null && ai.hi) ? ` · ${fmtHz(ai.lo)}–${fmtHz(ai.hi)} ${ai.scale === 'linear' ? '线性' : '对数'}` : '';
     el.textContent = `音源 ${khz} kHz · ${ch} · ${fmtTime(ai.duration)}${range}`;
+
+    if (!curveDrag) {
+      const next = curveFromState(s);
+      let diff = false;
+      for (let i = 0; i < CURVE_N; i++) {
+        if (Math.abs(next[i] - curveVals[i]) > 1e-4) { diff = true; break; }
+      }
+      if (diff) { curveVals = next; drawCurve(); }
+    }
+    const cr = $('#curveRange');
+    if (cr) {
+      cr.textContent = (ai && ai.lo != null && ai.hi)
+        ? `${fmtHz(ai.lo)} ← 拖动曲线 → ${fmtHz(ai.hi)}`
+        : '低频 ← 拖动曲线 → 高频';
+    }
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -185,6 +200,7 @@
         $$('.tabs button').forEach((x) => x.classList.remove('on'));
         b.classList.add('on');
         $$('section').forEach((s) => s.classList.toggle('on', s.dataset.tab === b.dataset.tab));
+        if (b.dataset.tab === 'style') setTimeout(drawCurve, 30);
       });
     });
 
@@ -378,6 +394,151 @@
     await window.lo.saveFile({ content, defaultName: base + '.' + kind, ext: kind });
   }
 
+  /* ---------------- 频段灵敏度曲线 ---------------- */
+  const CURVE_N = 24;
+  const CV_MIN = 0.2;
+  const CV_MAX = 3;
+  const cvLogMin = Math.log(CV_MIN);
+  const cvSpan = Math.log(CV_MAX) - cvLogMin;
+  let curveVals = new Array(CURVE_N).fill(1);
+  let curveDrag = false;
+  let curveLastIdx = null;
+  let curveRaf = 0;
+
+  function curveY(v, H, pad) {
+    return pad + (1 - (Math.log(v) - cvLogMin) / cvSpan) * (H - pad * 2);
+  }
+
+  function curveV(y, H, pad) {
+    const t = 1 - Math.max(0, Math.min(1, (y - pad) / (H - pad * 2)));
+    return Math.exp(cvLogMin + t * cvSpan);
+  }
+
+  function curveFromState(s) {
+    const c = s && Array.isArray(s.specCurve) ? s.specCurve : null;
+    const out = new Array(CURVE_N).fill(1);
+    if (!c || c.length < 2) return out;
+    for (let i = 0; i < CURVE_N; i++) {
+      const p = (i / (CURVE_N - 1)) * (c.length - 1);
+      const a = Math.floor(p);
+      const b = Math.min(c.length - 1, a + 1);
+      const t = p - a;
+      const v = (Number(c[a]) || 1) * (1 - t) + (Number(c[b]) || 1) * t;
+      out[i] = Math.max(CV_MIN, Math.min(CV_MAX, v));
+    }
+    return out;
+  }
+
+  function drawCurve() {
+    const el = $('#specCurve');
+    if (!el || !el.clientWidth) return;
+    const W = el.clientWidth;
+    const H = el.clientHeight;
+    const dpr = window.devicePixelRatio || 1;
+    const bw = Math.round(W * dpr);
+    const bh = Math.round(H * dpr);
+    if (el.width !== bw || el.height !== bh) { el.width = bw; el.height = bh; }
+    const c = el.getContext('2d');
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, W, H);
+    const pad = 8;
+
+    c.strokeStyle = 'rgba(255,255,255,0.055)';
+    c.lineWidth = 1;
+    for (let i = 0; i <= 2; i++) {
+      const y = pad + (H - pad * 2) * (i / 2);
+      c.beginPath();
+      c.moveTo(0, y);
+      c.lineTo(W, y);
+      c.stroke();
+    }
+
+    c.strokeStyle = 'rgba(157,140,255,0.3)';
+    c.setLineDash([3, 3]);
+    const y1 = curveY(1, H, pad);
+    c.beginPath();
+    c.moveTo(0, y1);
+    c.lineTo(W, y1);
+    c.stroke();
+    c.setLineDash([]);
+
+    c.beginPath();
+    for (let i = 0; i < CURVE_N; i++) {
+      const x = (i / (CURVE_N - 1)) * W;
+      const y = curveY(curveVals[i], H, pad);
+      if (i) c.lineTo(x, y);
+      else c.moveTo(x, y);
+    }
+    c.strokeStyle = '#9d8cff';
+    c.lineWidth = 2;
+    c.lineJoin = 'round';
+    c.stroke();
+
+    c.lineTo(W, H);
+    c.lineTo(0, H);
+    c.closePath();
+    c.fillStyle = 'rgba(157,140,255,0.12)';
+    c.fill();
+  }
+
+  function curvePatch() {
+    if (curveRaf) return;
+    curveRaf = requestAnimationFrame(() => {
+      curveRaf = 0;
+      patch({ specCurve: curveVals.slice() });
+    });
+  }
+
+  function bindCurve() {
+    const el = $('#specCurve');
+    if (!el) return;
+
+    const applyPick = (idx, v) => {
+      if (curveLastIdx !== null && Math.abs(idx - curveLastIdx) > 1) {
+        const step = Math.sign(idx - curveLastIdx);
+        for (let i = curveLastIdx + step; i !== idx; i += step) {
+          const t = (i - curveLastIdx) / (idx - curveLastIdx);
+          curveVals[i] = curveVals[curveLastIdx] * (1 - t) + v * t;
+        }
+      }
+      curveVals[idx] = v;
+      curveLastIdx = idx;
+      drawCurve();
+      curvePatch();
+    };
+
+    const pick = (e) => {
+      const r = el.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+      return {
+        idx: Math.round(x * (CURVE_N - 1)),
+        v: curveV(e.clientY - r.top, r.height, 8),
+      };
+    };
+
+    el.addEventListener('pointerdown', (e) => {
+      el.setPointerCapture(e.pointerId);
+      curveDrag = true;
+      curveLastIdx = null;
+      const p = pick(e);
+      applyPick(p.idx, p.v);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!curveDrag) return;
+      const p = pick(e);
+      applyPick(p.idx, p.v);
+    });
+    const stop = () => { curveDrag = false; curveLastIdx = null; };
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+
+    $('#btnCurveReset').addEventListener('click', () => {
+      curveVals = new Array(CURVE_N).fill(1);
+      drawCurve();
+      patch({ specCurve: null });
+    });
+  }
+
   /* ---------------- 导出 ---------------- */
   let songDur = 0;
   let exporting = false;
@@ -530,4 +691,5 @@
 
   bindControls();
   bindExport();
+  bindCurve();
 })();

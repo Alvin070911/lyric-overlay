@@ -36,7 +36,8 @@
   let specColor = '#ffffff';
   let specAlpha = 0.9;
   let specDecay = 1;          // 暂停时衰减到 0
-  let specGain = 1;           // 灵敏度（画的时候乘，改它不用重算数据）
+  let specGain = 1;           // 总灵敏度（画的时候乘，改它不用重算数据）
+  let specCurveArr = null;    // 分频段灵敏度曲线
   let specShowScale = false;
   let specK = 1;
   let specKey = '';
@@ -153,6 +154,10 @@
     specK = k;
     const gv = Number(s.specGain);
     specGain = gv > 0 ? Math.max(0.2, Math.min(3, gv)) : 1;
+    const scv = s.specCurve;
+    specCurveArr = (Array.isArray(scv) && scv.length > 1)
+      ? scv.map((v) => { const n = Number(v); return n > 0 ? Math.max(0.2, Math.min(3, n)) : 1; })
+      : null;
 
     // 行内边距：预留放大的余量，避免大字压到相邻行（em 相对 .ln 的 16px，所以这里只乘缩放系数）
     const pad = 0.34 + (s.activeScale - 1) * (s.lineHeight * 0.5 + 0.34);
@@ -661,6 +666,9 @@
     lo: specData.lo,
     hi: specData.hi,
     sc: specData.scale,
+    curve: specCurveArr ? specCurveArr.length : 0,
+    cv0: specCurveArr ? specCurveArr[0] : null,
+    cvN: specCurveArr ? specCurveArr[specCurveArr.length-1] : null,
     scale: specShowScale,
     k: specK,
     type: specData.data && specData.data.constructor && specData.data.constructor.name,
@@ -712,6 +720,13 @@
     const span = 1 - KNEE;
     for (let i = 0; i < bands; i++) {
       let v = (specData.data[off + i] / 65535) * specDecay * specGain;
+      if (specCurveArr) {
+        const p = (i / (bands - 1)) * (specCurveArr.length - 1);
+        const ia = Math.floor(p);
+        const ib = Math.min(specCurveArr.length - 1, ia + 1);
+        const it = p - ia;
+        v *= specCurveArr[ia] * (1 - it) + specCurveArr[ib] * it;
+      }
       if (v > KNEE) v = KNEE + span * Math.tanh((v - KNEE) / span);
       const h = Math.max(1.2, v * maxH);
       specCtx.beginPath();
