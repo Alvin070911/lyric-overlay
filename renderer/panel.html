@@ -21,6 +21,7 @@
     <button data-tab="style">样式</button>
     <button data-tab="win">窗口</button>
     <button data-tab="export">导出</button>
+    <button data-tab="spec">频谱</button>
     <button data-tab="help">帮助</button>
   </nav>
 
@@ -432,6 +433,117 @@
         <b>ProRes 4444</b>：专业剪辑标准，体积更大、编码更慢。<br>
         <b>PNG 序列</b>：每帧一张透明 PNG，任何软件都能用，文件数量较多。</p>
         <p>如果导入剪辑软件后文字边缘发暗，把素材的 Alpha 解释改为「直通 / Straight」即可。</p>
+      </div>
+    </section>
+
+    <!-- ============ 频谱（只出柱子，独立一套设置） ============ -->
+    <section data-tab="spec">
+      <div class="card">
+        <div class="sub">音频</div>
+        <p class="note">这里只要音频，不需要字幕。柱子会按下面这套设置渲染，跟「滚动字幕」里那条频谱互不影响。</p>
+        <div class="drop" id="spDrop">
+          <b>把音频拖到这里</b>
+          <span class="mini">wav / flac / mp3 / m4a / aac</span>
+        </div>
+        <div class="row">
+          <button class="pri grow" id="spPick">选择音频…</button>
+          <button class="ghost" id="spClear" disabled>清空</button>
+        </div>
+        <div class="mini" id="spInfo">音源 未加载</div>
+      </div>
+
+      <div class="card">
+        <div class="sub">柱子设置</div>
+        <label class="row"><span>形状</span>
+          <select data-k="spShape">
+            <option value="bottom">从底部升起</option>
+            <option value="center">上下对称（向中间）</option>
+            <option value="lr">左右对称 · 低频在两侧</option>
+            <option value="lrin">左右对称 · 低频在中间</option>
+            <option value="both">上下 + 左右 · 低频在两侧</option>
+            <option value="bothin">上下 + 左右 · 低频在中间</option>
+          </select>
+        </label>
+        <div class="grid2">
+          <label class="row"><span>柱数</span>
+            <select data-k="spBands">
+              <option value="32">32 根</option>
+              <option value="48">48 根</option>
+              <option value="64">64 根</option>
+              <option value="96">96 根</option>
+              <option value="128">128 根</option>
+              <option value="160">160 根</option>
+            </select>
+          </label>
+          <label class="row"><span>高度</span>
+            <input type="range" data-k="spHeight" min="24" max="1200" step="2">
+            <b data-v="spHeight"></b>
+          </label>
+        </div>
+        <div class="row">
+          <span>范围</span>
+          <input type="number" class="num" data-k="spMinHz" min="0" max="20000" step="1">
+          <span class="unit">—</span>
+          <input type="number" class="num" data-k="spMaxHz" min="0" max="96000" step="100" placeholder="自动">
+          <span class="unit">Hz</span>
+        </div>
+        <label class="row"><span>刻度</span>
+          <select data-k="spScale">
+            <option value="log">对数（音乐推荐）</option>
+            <option value="linear">线性（可画到 0Hz）</option>
+          </select>
+        </label>
+        <label class="row"><span>灵敏度</span>
+          <input type="range" data-k="spGain" min="0.3" max="3" step="0.05">
+          <b data-v="spGain"></b>
+        </label>
+        <label class="row"><span>强度</span>
+          <input type="range" data-k="spOpacity" min="0.2" max="1" step="0.02">
+          <b data-v="spOpacity"></b>
+        </label>
+        <label class="row check">
+          <input type="checkbox" data-k="spShowScale">
+          <span>显示频率刻度</span>
+        </label>
+        <label class="row check">
+          <input type="checkbox" data-k="spSolo">
+          <span>歌词窗口只显示柱子（边调边看效果）</span>
+        </label>
+        <div class="hintline">颜色跟「高亮色」；想改颜色、发光、分频段曲线，去「样式」页那一条（那是滚动字幕的，不通用）。</div>
+      </div>
+
+      <div class="card">
+        <div class="sub">导出柱子</div>
+        <p class="note">只渲染这条频谱，背景透明、时长自动跟随音频，文件名带 <b>_频谱</b>。</p>
+        <div class="grid2">
+          <label class="row"><span>尺寸</span>
+            <select data-sp="width">
+              <option value="1920">1920 × 1080</option>
+              <option value="1280">1280 × 720</option>
+              <option value="2560">2560 × 1440</option>
+              <option value="3840">3840 × 2160</option>
+            </select>
+          </label>
+          <label class="row"><span>帧率</span>
+            <select data-sp="fps">
+              <option value="60">60 FPS</option>
+              <option value="30">30 FPS</option>
+            </select>
+          </label>
+        </div>
+        <label class="row"><span>格式</span>
+          <select data-sp="format">
+            <option value="qtrle">QTRLE 动画 .mov（无损·体积小）</option>
+            <option value="prores">ProRes 4444 .mov（剪辑通用）</option>
+            <option value="png">PNG 序列（帧文件）</option>
+          </select>
+        </label>
+        <div class="bar"><i id="spFill"></i></div>
+        <div class="time"><span id="spStatus">准备就绪</span><span id="spPct"></span></div>
+        <div class="row">
+          <button class="pri grow" id="btnSpecExport">导出这条频谱</button>
+          <button class="ghost" id="btnSpecCancel" disabled>取消</button>
+        </div>
       </div>
     </section>
 

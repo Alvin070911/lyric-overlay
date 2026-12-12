@@ -472,3 +472,20 @@ code {
   cursor: crosshair;
   touch-action: none;
 }
+
+/* 音频拖放区 */
+.drop {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px;
+  height: 76px;
+  margin-bottom: 8px;
+  border: 1px dashed #3b4256;
+  border-radius: 10px;
+  background: #12141b;
+  color: #c8cbd8;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.drop b { font-weight: 500; font-size: 13px; }
+.drop.hot { border-color: #9d8cff; background: #1a1c26; color: #fff; }

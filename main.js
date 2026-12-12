@@ -64,6 +64,19 @@ const DEFAULT_STATE = {
   specOpacity: 0.9,
   specShowScale: false,
   audioInfo: null,
+  // 独立频谱页（只出柱子）：自己一套参数，跟滚动字幕的频谱完全分开
+  spSolo: false,
+  spHeight: 220,
+  spBands: 64,
+  spMinHz: 20,
+  spMaxHz: 0,
+  spScale: 'log',
+  spShape: 'bottom',
+  spGain: 1.6,
+  spCurve: null,
+  spColor: 'auto',
+  spOpacity: 1,
+  spShowScale: false,
   // 时间轴
   offset: 0,
   volume: 1,
@@ -83,7 +96,8 @@ let overlayWin = null;
 let panelWin = null;
 let saveTimer = null;
 let quitting = false;
-let spectrumCache = null;   // {key,sampleRate,channels,duration,bands,fps,frames,data}
+let spectrumCache = null;     // 滚动字幕用（spec* 参数聚合的表）
+let spectrumCacheSp = null;   // 独立频谱页用（sp* 参数聚合的表）
 
 /* ---------------- 读写状态 ---------------- */
 function loadState() {
@@ -150,6 +164,7 @@ function setAudio(p, name) {
     state.audio = { path: p, name: name || path.basename(p), url: pathToFileURL(p).href };
     state.audioInfo = null;
     spectrumCache = null;
+    spectrumCacheSp = null;
     broadcast();
     persist();
   } catch (e) {
@@ -283,7 +298,11 @@ function createPanel() {
   });
   panelWin.setMenuBarVisibility(false);
   panelWin.loadFile(path.join(RENDERER, 'panel.html'));
-  panelWin.once('ready-to-show', () => { panelWin.show(); panelWin.focus(); });
+  panelWin.once('ready-to-show', () => {
+    // --quiet：启动时不抢焦点（自动化/后台启动用）
+    if (process.argv.includes('--quiet')) panelWin.showInactive();
+    else { panelWin.show(); panelWin.focus(); }
+  });
   panelWin.on('closed', () => { panelWin = null; });
   panelWin.on('focus', () => { try { panelWin.moveTop(); } catch (e) {} });
 }
@@ -338,7 +357,12 @@ function takeLaneWindow(width, height) {
   if (!list) return null;
   while (list.length) {
     const w = list.pop();
-    if (w && !w.isDestroyed() && !w.webContents.isDestroyed()) return w;
+    if (!w || w.isDestroyed() || w.webContents.isDestroyed()) continue;
+    // 复用的窗口可能已经被 GPU 回收，先探一下还活着没
+    let alive = false;
+    try { alive = typeof w.webContents.getURL() === 'string' && w.webContents.getURL().includes('export=1'); } catch (e) { alive = false; }
+    if (alive) return w;
+    try { w.destroy(); } catch (e) {}
   }
   return null;
 }
@@ -384,6 +408,8 @@ async function createLaneWindow(width, height, index) {
       contextIsolation: true,
       nodeIntegration: false,
       backgroundThrottling: false,
+      // 独立 session：让导出窗口用单独的渲染进程，避免和歌词窗口共用进程后崩溃
+      partition: 'lo-export-' + (index || 0) + '-' + Date.now(),
     },
   });
   win.__lane = { crashed: false };
@@ -455,10 +481,11 @@ function readAudioPcm(file) {
   });
 }
 
-async function waitSpectrum(key, ms) {
+async function waitSpectrum(key, ms, sp) {
+  const cache = sp ? spectrumCacheSp : spectrumCache;
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
-    if (spectrumCache && spectrumCache.key === key) return true;
+    if (cache && cache.key === key) return true;
     await sleep(180);
   }
   return false;
@@ -566,8 +593,9 @@ async function startExport(opts) {
 
   const format = opts.format === 'prores' ? 'prores' : opts.format === 'png' ? 'png' : 'qtrle';
   const what = opts.what === 'lyrics' ? 'lyrics' : opts.what === 'spectrum' ? 'spectrum' : 'all';
-  if (what === 'spectrum' && !(spectrumCache && state.audio)) {
-    return { ok: false, error: '没有频谱数据：先导入音频，等频谱分析完成后再导出' };
+  if (what === 'spectrum') {
+    if (!state.audio) return { ok: false, error: '先在「频谱」页导入音频' };
+    if (!spectrumCacheSp) return { ok: false, error: '频谱还在分析（或分析失败）：等状态显示采样率后再导出' };
   }
   const width = [1280, 1920, 2560, 3840].includes(opts.width) ? opts.width : 1920;
   const height = Math.round((width * 9) / 16);
@@ -625,8 +653,8 @@ async function startExport(opts) {
   const uiScale = Math.max(0.4, Math.min(6, height / Math.max(200, srcH)));
 
   // 频谱：等分析结果，导出窗口复用同一份表，保证画面和预览一致
-  if (state.specOn && state.audio && state.audio.url) {
-    await waitSpectrum(state.audio.url, 12000);
+  if ((state.specOn || what === 'spectrum') && state.audio && state.audio.url) {
+    await waitSpectrum(state.audio.url, what === 'spectrum' ? 3000 : 12000, what === 'spectrum');
   }
 
   const exportState = Object.assign({}, state, {
@@ -635,9 +663,26 @@ async function startExport(opts) {
     offset: state.offset || 0,
     uiScale,
     spectrum: (spectrumCache && state.audio && spectrumCache.key === state.audio.url) ? spectrumCache : null,
+    spectrumSp: (spectrumCacheSp && state.audio && spectrumCacheSp.key === state.audio.url) ? spectrumCacheSp : null,
     exportWhat: what,
     specOn: what === 'lyrics' ? false : state.specOn,
   });
+
+  // 独立频谱用的是自己一套参数（sp*），跟滚动字幕的频谱互不影响
+  if (what === 'spectrum') {
+    exportState.specOn = true;
+    exportState.specHeight = state.spHeight;
+    exportState.specBands = state.spBands;
+    exportState.specMinHz = state.spMinHz;
+    exportState.specMaxHz = state.spMaxHz;
+    exportState.specScale = state.spScale;
+    exportState.specShape = state.spShape;
+    exportState.specGain = state.spGain;
+    exportState.specColor = state.spColor;
+    exportState.specOpacity = state.spOpacity;
+    exportState.specShowScale = state.spShowScale;
+    exportState.specCurve = state.spCurve;
+  }
 
   const per = Math.ceil(total / lanes);
   const segPaths = [];
@@ -837,6 +882,7 @@ async function runLaneOnce(cfg) {
     return { done };
   } catch (e) {
     const crashed = !!(win && win.__lane && win.__lane.crashed);
+    if (crashed) clearLanePools();
     if (!crashed) job.cancel = true;
     e.crashed = crashed;
     e.written = done;
@@ -1005,15 +1051,19 @@ function setupIPC() {
 
   ipcMain.on('spectrum:set', (e, d) => {
     if (!d || !d.data || !d.key) return;
-    spectrumCache = d;
-    state.audioInfo = {
-      sampleRate: d.sampleRate,
-      channels: d.channels,
-      duration: d.duration,
-      lo: d.lo,
-      hi: d.hi,
-      scale: d.scale,
-    };
+    if (d.tag === 'sp') {
+      spectrumCacheSp = d;
+    } else {
+      spectrumCache = d;
+      state.audioInfo = {
+        sampleRate: d.sampleRate,
+        channels: d.channels,
+        duration: d.duration,
+        lo: d.lo,
+        hi: d.hi,
+        scale: d.scale,
+      };
+    }
     broadcast();
   });
 }
@@ -1042,7 +1092,7 @@ if (!gotLock) {
 
     setupIPC();
     createOverlay();
-    createPanel();
+    if (!process.argv.includes('--no-panel')) createPanel();
     registerShortcuts();
 
     app.on('activate', () => {

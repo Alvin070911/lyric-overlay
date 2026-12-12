@@ -27,6 +27,12 @@
     bgOpacity: (v) => Math.round(v * 100) + '%',
     volume: (v) => Math.round(Number(v) * 100) + '%',
     specGain: (v) => Number(v).toFixed(2) + '×',
+    spGain: (v) => Number(v).toFixed(2) + '×',
+    spHeight: (v) => Math.round(v) + ' px',
+    spOpacity: (v) => Math.round(v * 100) + '%',
+    spGain: (v) => Number(v).toFixed(2) + '×',
+    spHeight: (v) => Math.round(v) + ' px',
+    spOpacity: (v) => Math.round(v * 100) + '%',
   };
 
   const RESET_STYLE = {
@@ -111,17 +117,25 @@
     const maxEl = $('[data-k="specMaxHz"]');
     if (maxEl && maxEl !== document.activeElement) maxEl.value = s.specMaxHz ? s.specMaxHz : '';
 
-    const el = $('#audioInfo');
-    if (!s.audio) { window.__audioInfo = null; el.textContent = '音源 未加载（频谱只有导入音频后才会动）'; return; }
-    const ai = s.audioInfo;
-    window.__audioInfo = ai || null;
-    if (!ai) { el.textContent = '音源 分析中…'; return; }
-    const khz = (ai.sampleRate / 1000).toFixed(1);
-    const ch = ai.channels === 1 ? '单声道' : ai.channels === 2 ? '立体声' : ai.channels + ' 声道';
-    const fmtHz = (f) => (f < 1000 ? (f < 10 ? f.toFixed(1) : String(Math.round(f))) + ' Hz'
-      : (f / 1000).toFixed(f < 10000 ? 1 : 0) + ' kHz');
-    const range = (ai.lo != null && ai.hi) ? ` · ${fmtHz(ai.lo)}–${fmtHz(ai.hi)} ${ai.scale === 'linear' ? '线性' : '对数'}` : '';
-    el.textContent = `音源 ${khz} kHz · ${ch} · ${fmtTime(ai.duration)}${range}`;
+    const ai = s.audio ? (s.audioInfo || null) : null;
+    window.__audioInfo = ai;
+    let info;
+    if (!s.audio) info = '音源 未加载（导入音频后频谱才会动）';
+    else if (!ai) info = '音源 分析中…';
+    else {
+      const khz = (ai.sampleRate / 1000).toFixed(1);
+      const ch = ai.channels === 1 ? '单声道' : ai.channels === 2 ? '立体声' : ai.channels + ' 声道';
+      const fmtHz = (f) => (f < 1000 ? (f < 10 ? f.toFixed(1) : String(Math.round(f))) + ' Hz'
+        : (f / 1000).toFixed(f < 10000 ? 1 : 0) + ' kHz');
+      const range = (ai.lo != null && ai.hi) ? ` · ${fmtHz(ai.lo)}–${fmtHz(ai.hi)} ${ai.scale === 'linear' ? '线性' : '对数'}` : '';
+      info = `音源 ${khz} kHz · ${ch} · ${fmtTime(ai.duration)}${range}`;
+    }
+    const infoEl = $('#audioInfo');
+    if (infoEl) infoEl.textContent = info;
+    const spEl = $('#spInfo');
+    if (spEl) spEl.textContent = info;
+    const clr = $('#spClear');
+    if (clr) clr.disabled = !s.audio;
 
     if (!curveDrag) {
       const next = curveFromState(s);
@@ -612,6 +626,7 @@
 
     window.lo.onExportProgress((d) => {
       if (!d) return;
+      mirrorSpecProgress(d);
       if (d.phase === 'start') {
         $('#expFill').style.width = '0%';
         $('#expPct').textContent = '';
@@ -646,6 +661,91 @@
     });
 
     refreshEstimate();
+  }
+
+  /* ---------------- 独立频谱页 ---------------- */
+  function setSpStatus(t) {
+    const el = $('#spStatus');
+    if (el) el.textContent = t;
+  }
+
+  function setSpBusy(on) {
+    const b = $('#btnSpecExport'), c = $('#btnSpecCancel');
+    if (b) b.disabled = !!on;
+    if (c) c.disabled = !on;
+  }
+
+  function mirrorSpecProgress(d) {
+    const fill = $('#spFill'), pct = $('#spPct');
+    if (!fill) return;
+    if (d.phase === 'start') {
+      fill.style.width = '0%';
+      if (pct) pct.textContent = '';
+      setSpStatus(`渲染 ${d.width}×${d.height} @ ${d.fps}fps · ${d.lanes || 1} 路并行…`);
+      setSpBusy(true);
+    } else if (d.phase === 'render') {
+      const p = d.total ? d.done / d.total : 0;
+      fill.style.width = (p * 100).toFixed(1) + '%';
+      if (pct) pct.textContent = Math.round(p * 100) + '%';
+      const sp = d.speed ? ' · ' + Math.round(d.speed) + ' 帧/秒' : '';
+      const eta = d.eta > 1 ? ' · 剩余 ' + fmtTime(d.eta) : '';
+      setSpStatus(`渲染中 ${d.done} / ${d.total} 帧${sp}${eta}`);
+    } else if (d.phase === 'mux') {
+      setSpStatus('正在合并分段…');
+    } else if (d.phase === 'done') {
+      fill.style.width = '100%';
+      if (pct) pct.textContent = '100%';
+      setSpStatus('完成：' + d.path);
+      setSpBusy(false);
+    } else if (d.phase === 'error') {
+      setSpStatus('失败：' + d.error);
+      setSpBusy(false);
+    } else if (d.phase === 'canceled') {
+      setSpStatus('已取消');
+      fill.style.width = '0%';
+      if (pct) pct.textContent = '';
+      setSpBusy(false);
+    }
+  }
+
+  function bindSpecPage() {
+    const pick = $('#spPick');
+    if (!pick) return;
+
+    pick.addEventListener('click', () => window.lo.openAudio());
+    $('#spClear').addEventListener('click', () => window.lo.patch({ audio: null, spSolo: false }));
+
+    const dz = $('#spDrop');
+    dz.addEventListener('click', () => window.lo.openAudio());
+    ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => {
+      e.preventDefault(); dz.classList.add('hot');
+    }));
+    ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => {
+      e.preventDefault(); dz.classList.remove('hot');
+    }));
+    dz.addEventListener('drop', (e) => {
+      const f = e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!f) return;
+      const p = window.lo.getFilePath(f);
+      if (p) window.lo.setAudio(p, f.name);
+      else setSpStatus('读取文件路径失败，请用「选择音频」按钮');
+    });
+
+    $('#btnSpecExport').addEventListener('click', async () => {
+      setSpBusy(true);
+      setSpStatus('准备中…');
+      const r = await window.lo.exportStart({
+        width: parseInt($('[data-sp="width"]').value, 10),
+        fps: parseInt($('[data-sp="fps"]').value, 10),
+        format: $('[data-sp="format"]').value,
+        what: 'spectrum',
+        lanes: 0,
+      });
+      if (r && r.ok) { setSpStatus('完成：' + (r.path || '')); setSpBusy(false); }
+      else if (r && r.canceled) { setSpStatus('已取消'); setSpBusy(false); }
+      else { setSpStatus('失败：' + ((r && r.error) || '未知错误')); setSpBusy(false); }
+    });
+    $('#btnSpecCancel').addEventListener('click', () => window.lo.exportCancel());
   }
 
   /* ---------------- 状态接入 ---------------- */
@@ -695,4 +795,5 @@
   bindControls();
   bindExport();
   bindCurve();
+  bindSpecPage();
 })();

@@ -261,6 +261,18 @@ shell.writeShortcutLink('C:\\Users\\Alvin\\Desktop\\滚动歌词.lnk', 'create',
 5. **面板的"预估体积"**是按经验值估的（QTRLE 3.6MB/s、ProRes 6.2MB/s），误差可能 20%+。
 6. **预览窗口拉很高时**（比如最大化到 1032 高），导出字号会按比例缩小——是 WYSIWYG 的正确行为，但可能和用户预期不符，可考虑加个"字号基准"选项。
 7. `bin/ffmpeg.exe` 62MB 没进 git（`.gitignore` 排除），clone 下来需要自己放一个。
+8. **导出窗口创建是环境级脆弱点**：同一进程里反复新建透明窗口，Chromium 的渲染进程会起不来（`ERR_FAILED (-2)` + `render-process-gone exitCode 5`）。已用「窗口池复用 + 每次唯一 session 分区 + 复用前校验」缓解，本机实测连续 4 次导出无问题；但**连续导出很多次后仍可能复发**，此时会明确提示「请重启程序」。根因未彻底定位（疑似核显/compositor 在反复创建透明 surface 后的状态问题）。
+9. `--quiet`（面板显示但不抢焦点）和 `--no-panel`（完全不建面板）两个启动参数是给自动化/后台测试用的。
+
+---
+
+## 8.5 独立频谱页（v1.4.0）
+
+- 面板新增「频谱」页签：只导入音频、不需要歌词，直接导出柱子。
+- **参数完全独立**：`sp*` 一套（`spHeight / spBands / spMinHz / spMaxHz / spScale / spShape / spGain / spColor / spOpacity / spShowScale / spCurve / spSolo`），滚动字幕那条继续用 `spec*`，互不影响。
+- 数据侧同样分两份聚合：`applySpecRanges()` 用 `specRaw` 分别按 `spec*`、`sp*` 聚合出 `specData` / `specDataSp`，各自推到主进程的 `spectrumCache` / `spectrumCacheSp`（IPC `spectrum:set` 带 `tag: 'spec' | 'sp'`）。
+- 导出时 `what:'spectrum'`，主进程把 `exportState` 里的 `spec*` 覆盖成 `sp*`，并带上 `spectrumSp`；渲染端 `drawSpec()` 根据 `specSolo` 决定画哪张表。这样导出逻辑本身不用改。
+- 预览：状态 `spSolo = true` 时歌词窗口 `body.solo-spec`（`#lyr` 隐藏），条带高度用 `spHeight`，所见即导出。
 
 ---
 

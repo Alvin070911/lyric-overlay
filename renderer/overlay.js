@@ -30,9 +30,12 @@
   let anyTrans = false;
 
   // 频谱
-  let specData = null;        // 显示用的分频结果 {bands,frames,data,lo,hi}
+  let specData = null;        // 滚动字幕用（spec* 参数聚合）
+  let specDataSp = null;      // 独立频谱页用（sp* 参数聚合，与字幕完全分开）
   let specRaw = null;         // 完整幅度谱，改区间时直接复用
   let specRangeKey = '';
+  let specRangeKeySp = '';
+  let specSolo = false;       // true = 只显示柱子（独立频谱预览/导出）
   let specColor = '#ffffff';
   let specAlpha = 0.9;
   let specDecay = 1;          // 暂停时衰减到 0
@@ -146,26 +149,38 @@
     root.style.setProperty('--glow-r2', (26 * g * k).toFixed(1) + 'px');
 
     // 频谱条带：占底部一条，歌词区相应上移（没音频时不占位）
-    // 仅导出频谱时：条带铺满整帧、歌词隐藏
-    const soloSpec = EXPORT_MODE && s.exportWhat === 'spectrum';
+    // soloSpec = 只显示柱子：独立频谱页预览（用 sp* 参数）或导出柱子时
+    const soloSpec = (EXPORT_MODE && s.exportWhat === 'spectrum') || (!EXPORT_MODE && !!s.specSolo);
+    specSolo = soloSpec;
+    // 独立频谱页用自己的 sp* 参数，跟滚动字幕的 spec* 完全分开
+    const useSp = !EXPORT_MODE && !!s.specSolo;
+    const SP = useSp ? {
+      on: true, height: s.spHeight, bands: s.spBands, minHz: s.spMinHz, maxHz: s.spMaxHz,
+      scale: s.spScale, shape: s.spShape, gain: s.spGain, color: s.spColor,
+      opacity: s.spOpacity, showScale: s.spShowScale, curve: s.spCurve,
+    } : {
+      on: !!s.specOn, height: s.specHeight, bands: s.specBands, minHz: s.specMinHz, maxHz: s.specMaxHz,
+      scale: s.specScale, shape: s.specShape, gain: s.specGain, color: s.specColor,
+      opacity: s.specOpacity, showScale: s.specShowScale, curve: s.specCurve,
+    };
     const hasSpecData = !!(s.audio || s.spectrum);
-    const showSpec = soloSpec ? hasSpecData : (!!s.specOn && (s.specHeight || 0) > 0 && hasSpecData);
-    const specHpx = soloSpec ? window.innerHeight : Math.max(8, Math.round((s.specHeight || 0) * k));
-    root.style.setProperty('--spec-h', (showSpec ? specHpx : 0) + 'px');
+    const showSpec = soloSpec ? hasSpecData : (SP.on && (SP.height || 0) > 0 && hasSpecData);
+    root.style.setProperty('--spec-h', (showSpec ? Math.max(8, Math.round((SP.height || 0) * k)) : 0) + 'px');
     document.body.classList.toggle('spec-on', showSpec);
     document.body.classList.toggle('solo-spec', soloSpec);
-    specColor = (s.specColor && s.specColor !== 'auto') ? s.specColor : s.colorHl;
-    specAlpha = typeof s.specOpacity === 'number' ? s.specOpacity : 0.9;
-    specShowScale = !!s.specShowScale;
-    specShape = ['center', 'lr', 'lrin', 'both', 'bothin'].indexOf(s.specShape) >= 0
-      ? s.specShape : 'bottom';
+    specColor = (SP.color && SP.color !== 'auto') ? SP.color : s.colorHl;
+    specAlpha = typeof SP.opacity === 'number' ? SP.opacity : 0.9;
+    specShowScale = !!SP.showScale;
+    specShape = ['center', 'lr', 'lrin', 'both', 'bothin'].indexOf(SP.shape) >= 0
+      ? SP.shape : 'bottom';
     specK = k;
-    const gv = Number(s.specGain);
+    const gv = Number(SP.gain);
     specGain = gv > 0 ? Math.max(0.2, Math.min(3, gv)) : 1;
-    const scv = s.specCurve;
+    const scv = SP.curve;
     specCurveArr = (Array.isArray(scv) && scv.length > 1)
       ? scv.map((v) => { const n = Number(v); return n > 0 ? Math.max(0.2, Math.min(3, n)) : 1; })
       : null;
+    applySpecRanges(s);
 
     // 行内边距：预留放大的余量，避免大字压到相邻行（em 相对 .ln 的 16px，所以这里只乘缩放系数）
     const pad = 0.34 + (s.activeScale - 1) * (s.lineHeight * 0.5 + 0.34);
@@ -303,13 +318,15 @@
         hasAudio = false;
         au.removeAttribute('src');
         au.load();
-        if (!EXPORT_MODE) { specData = null; specRaw = null; specKey = ''; specRangeKey = ''; }
+        if (!EXPORT_MODE) { specData = null; specDataSp = null; specRaw = null; specKey = ''; specRangeKey = ''; specRangeKeySp = ''; }
       }
     }
 
     // 导出窗口直接用主进程发来的频谱表，不重新解码（放在音频分支之后，避免被清掉）
-    if (EXPORT_MODE && s.spectrum) specData = s.spectrum;
-    else applySpecRange(s);
+    if (EXPORT_MODE) {
+      if (s.spectrum) specData = s.spectrum;
+      if (s.spectrumSp) specDataSp = s.spectrumSp;
+    }
 
     if (prev && prev.activeScale !== s.activeScale) measure();
     if (prev && (prev.fontFamily !== s.fontFamily || prev.fontSize !== s.fontSize ||
@@ -500,7 +517,7 @@
   function ensureSpectrum(url) {
     if (EXPORT_MODE || specBusy || !url) return;
     if (specRaw && specRaw.key === url) {
-      applySpecRange(state);
+      applySpecRanges(state);
       return;
     }
     specKey = url;
@@ -510,7 +527,7 @@
         if (!t || specKey !== url) return;
         specRaw = t;
         specRangeKey = '';
-        applySpecRange(state);
+        applySpecRanges(state);
       })
       .catch((e) => console.warn('频谱分析失败：', e && e.message))
       .finally(() => { specBusy = false; });
@@ -634,36 +651,52 @@
     };
   }
 
-  function pushSpectrum() {
-    if (!specData) return;
+  function pushSpectrum(tag, d) {
+    if (!d) return;
     window.lo.setSpectrum({
-      key: specData.key,
-      sampleRate: specData.sampleRate,
-      channels: specData.channels,
-      duration: specData.duration,
-      bands: specData.bands,
-      fps: specData.fps,
-      frames: specData.frames,
-      lo: specData.lo,
-      hi: specData.hi,
-      scale: specData.scale,
-      norm: specData.norm,
-      data: specData.data,
+      tag: tag || 'spec',
+      key: d.key,
+      sampleRate: d.sampleRate,
+      channels: d.channels,
+      duration: d.duration,
+      bands: d.bands,
+      fps: d.fps,
+      frames: d.frames,
+      lo: d.lo,
+      hi: d.hi,
+      scale: d.scale,
+      norm: d.norm,
+      data: d.data,
     });
   }
 
   // 区间/刻度/柱数变了就重新聚合（不重新解码和 FFT）
-  function applySpecRange(s) {
+  // 两套参数各聚合一份：spec* 给滚动字幕，sp* 给独立频谱页
+  function applySpecRanges(s) {
     if (EXPORT_MODE || !specRaw) return;
-    const minHz = Number(s.specMinHz) || 0;
-    const maxHz = Number(s.specMaxHz) || 0;
-    const scale = s.specScale === 'linear' ? 'linear' : 'log';
-    const bands = Math.max(8, Math.min(192, Math.round(Number(s.specBands)) || SPEC_BANDS));
-    const key = minHz + '|' + maxHz + '|' + scale + '|' + bands;
-    if (key === specRangeKey) return;
-    specRangeKey = key;
-    specData = buildBands(specRaw, minHz, maxHz, scale, bands);
-    pushSpectrum();
+
+    const norm = (minHz, maxHz, scale, bands) => ({
+      minHz: Number(minHz) || 0,
+      maxHz: Number(maxHz) || 0,
+      scale: scale === 'linear' ? 'linear' : 'log',
+      bands: Math.max(8, Math.min(192, Math.round(Number(bands)) || SPEC_BANDS)),
+    });
+
+    const a = norm(s.specMinHz, s.specMaxHz, s.specScale, s.specBands);
+    const ka = a.minHz + '|' + a.maxHz + '|' + a.scale + '|' + a.bands;
+    if (ka !== specRangeKey) {
+      specRangeKey = ka;
+      specData = buildBands(specRaw, a.minHz, a.maxHz, a.scale, a.bands);
+      pushSpectrum('spec', specData);
+    }
+
+    const b = norm(s.spMinHz, s.spMaxHz, s.spScale, s.spBands);
+    const kb = b.minHz + '|' + b.maxHz + '|' + b.scale + '|' + b.bands;
+    if (kb !== specRangeKeySp) {
+      specRangeKeySp = kb;
+      specDataSp = buildBands(specRaw, b.minHz, b.maxHz, b.scale, b.bands);
+      pushSpectrum('sp', specDataSp);
+    }
   }
 
   window.__specInfo = () => (specData ? {
@@ -706,11 +739,12 @@
     }
     specCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     specCtx.clearRect(0, 0, W, H);
-    if (!specData || !specData.data) return;
+    const d = (specSolo && specDataSp) ? specDataSp : specData;
+    if (!d || !d.data) return;
 
-    const bands = specData.bands;
-    const frames = specData.frames;
-    let fi = Math.round(t * specData.fps);
+    const bands = d.bands;
+    const frames = d.frames;
+    let fi = Math.round(t * d.fps);
     if (!(fi >= 0)) fi = 0;
     if (fi > frames - 1) fi = frames - 1;
 
@@ -735,10 +769,10 @@
       // 左右镜像：低频在两侧（默认）或低频收在中间
       let src = i;
       if (mirH) {
-        const d = Math.abs(i - halfBar) / halfBar;   // 0 = 中间，1 = 两端
-        src = Math.round((lowMid ? d : 1 - d) * (bands - 1));
+        const dist = Math.abs(i - halfBar) / halfBar;   // 0 = 中间，1 = 两端
+        src = Math.round((lowMid ? dist : 1 - dist) * (bands - 1));
       }
-      let v = (specData.data[off + src] / 65535) * specDecay * specGain;
+      let v = (d.data[off + src] / 65535) * specDecay * specGain;
       if (specCurveArr) {
         const p = (src / (bands - 1)) * (specCurveArr.length - 1);
         const ia = Math.floor(p);
@@ -756,9 +790,9 @@
     }
     specCtx.globalAlpha = 1;
 
-    if (specShowScale && specData.sampleRate) {
-      const loF = Number(specData.lo) >= 0 ? Number(specData.lo) : 20;
-      const hiF = Number(specData.hi) > 0 ? Number(specData.hi) : specData.sampleRate / 2;
+    if (specShowScale && d.sampleRate) {
+      const loF = Number(d.lo) >= 0 ? Number(d.lo) : 20;
+      const hiF = Number(d.hi) > 0 ? Number(d.hi) : d.sampleRate / 2;
       const fmt = (f) => (f < 1000
         ? (f < 10 ? f.toFixed(1) : String(Math.round(f))) + ' Hz'
         : (f / 1000).toFixed(f < 10000 ? 1 : 0) + ' kHz');
