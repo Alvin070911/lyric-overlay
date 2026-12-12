@@ -37,6 +37,7 @@
   let specAlpha = 0.9;
   let specDecay = 1;          // 暂停时衰减到 0
   let specGain = 1;           // 总灵敏度（画的时候乘，改它不用重算数据）
+  let specShape = 'bottom';   // bottom | center | lr | both
   let specCurveArr = null;    // 分频段灵敏度曲线
   let specShowScale = false;
   let specK = 1;
@@ -151,6 +152,8 @@
     specColor = (s.specColor && s.specColor !== 'auto') ? s.specColor : s.colorHl;
     specAlpha = typeof s.specOpacity === 'number' ? s.specOpacity : 0.9;
     specShowScale = !!s.specShowScale;
+    specShape = (s.specShape === 'center' || s.specShape === 'lr' || s.specShape === 'both')
+      ? s.specShape : 'bottom';
     specK = k;
     const gv = Number(s.specGain);
     specGain = gv > 0 ? Math.max(0.2, Math.min(3, gv)) : 1;
@@ -707,11 +710,15 @@
     if (fi > frames - 1) fi = frames - 1;
 
     const baseY = H - 2;
-    const maxH = H - 5;
+    const mirV = specShape === 'center' || specShape === 'both';   // 上下镜像
+    const mirH = specShape === 'lr' || specShape === 'both';       // 左右镜像
+    const centerY = H / 2;
+    const maxH = mirV ? (H - 6) / 2 : H - 5;
     const slot = W / bands;
     const gap = Math.max(1, slot * 0.34);
     const w = Math.max(1, slot - gap);
     const off = fi * bands;
+    const halfBar = (bands - 1) / 2;
 
     specCtx.globalAlpha = specAlpha;
     specCtx.fillStyle = specColor;
@@ -719,9 +726,12 @@
     const KNEE = 0.72;
     const span = 1 - KNEE;
     for (let i = 0; i < bands; i++) {
-      let v = (specData.data[off + i] / 65535) * specDecay * specGain;
+      // 左右镜像时，两端是低频、中间是高频
+      let src = i;
+      if (mirH) src = Math.round((1 - Math.abs(i - halfBar) / halfBar) * (bands - 1));
+      let v = (specData.data[off + src] / 65535) * specDecay * specGain;
       if (specCurveArr) {
-        const p = (i / (bands - 1)) * (specCurveArr.length - 1);
+        const p = (src / (bands - 1)) * (specCurveArr.length - 1);
         const ia = Math.floor(p);
         const ib = Math.min(specCurveArr.length - 1, ia + 1);
         const it = p - ia;
@@ -729,8 +739,10 @@
       }
       if (v > KNEE) v = KNEE + span * Math.tanh((v - KNEE) / span);
       const h = Math.max(1.2, v * maxH);
+      const x = i * slot + gap / 2;
       specCtx.beginPath();
-      specRoundRect(specCtx, i * slot + gap / 2, baseY - h, w, h, 2.5);
+      if (mirV) specRoundRect(specCtx, x, centerY - h, w, h * 2, 2.5);
+      else specRoundRect(specCtx, x, baseY - h, w, h, 2.5);
       specCtx.fill();
     }
     specCtx.globalAlpha = 1;
@@ -753,9 +765,11 @@
       specCtx.textAlign = 'left';
       specCtx.strokeText(fmt(loF), pad, y);
       specCtx.fillText(fmt(loF), pad, y);
-      specCtx.textAlign = 'right';
-      specCtx.strokeText(fmt(hiF), W - pad, y);
-      specCtx.fillText(fmt(hiF), W - pad, y);
+      // 左右镜像时高频在中间，刻度也放在中间，否则放右端
+      specCtx.textAlign = mirH ? 'center' : 'right';
+      const hiX = mirH ? W / 2 : W - pad;
+      specCtx.strokeText(fmt(hiF), hiX, y);
+      specCtx.fillText(fmt(hiF), hiX, y);
       specCtx.globalAlpha = 1;
     }
   }

@@ -58,6 +58,7 @@ const DEFAULT_STATE = {
   specScale: 'log',
   specBands: 64,
   specGain: 1.6,
+  specShape: 'center',
   specCurve: null,
   specColor: 'auto',
   specOpacity: 0.9,

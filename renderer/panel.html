@@ -267,6 +267,15 @@
           </select>
         </label>
         <label class="row">
+          <span>形状</span>
+          <select data-k="specShape">
+            <option value="bottom">从底部升起</option>
+            <option value="center">上下对称（向中间）</option>
+            <option value="lr">左右对称（低频在两侧）</option>
+            <option value="both">上下 + 左右</option>
+          </select>
+        </label>
+        <label class="row">
           <span>灵敏度</span>
           <input type="range" data-k="specGain" min="0.3" max="3" step="0.05">
           <b data-v="specGain"></b>
