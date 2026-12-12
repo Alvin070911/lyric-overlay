@@ -12,6 +12,8 @@
   const hintEl = $('#hint');
   const bgEl = $('#bg');
   const au = $('#au');
+  const specEl = $('#spec');
+  const specCtx = specEl.getContext('2d');
 
   let state = null;
   let parsed = null;
@@ -26,6 +28,16 @@
   let audioKey = '';
   let hasAudio = false;
   let anyTrans = false;
+
+  // 频谱
+  let specData = null;        // {sampleRate, channels, bands, fps, frames, data:Uint8Array}
+  let specColor = '#ffffff';
+  let specAlpha = 0.9;
+  let specDecay = 1;          // 暂停时衰减到 0
+  let specShowScale = false;
+  let specK = 1;
+  let specKey = '';
+  let specBusy = false;
 
   // 导出模式：不跑实时时钟，由主进程逐帧驱动
   const EXPORT_MODE = /[?&]export=1/.test(location.search);
@@ -127,6 +139,15 @@
     root.style.setProperty('--glow-2', rgba(s.colorHl, 0.3 * Math.min(1.4, g)));
     root.style.setProperty('--glow-r1', (8 * g * k).toFixed(1) + 'px');
     root.style.setProperty('--glow-r2', (26 * g * k).toFixed(1) + 'px');
+
+    // 频谱条带：占底部一条，歌词区相应上移（没音频时不占位）
+    const showSpec = !!s.specOn && (s.specHeight || 0) > 0 && !!(s.audio || s.spectrum);
+    root.style.setProperty('--spec-h', (showSpec ? Math.max(8, Math.round(s.specHeight * k)) : 0) + 'px');
+    document.body.classList.toggle('spec-on', showSpec);
+    specColor = (s.specColor && s.specColor !== 'auto') ? s.specColor : s.colorHl;
+    specAlpha = typeof s.specOpacity === 'number' ? s.specOpacity : 0.9;
+    specShowScale = !!s.specShowScale;
+    specK = k;
 
     // 行内边距：预留放大的余量，避免大字压到相邻行（em 相对 .ln 的 16px，所以这里只乘缩放系数）
     const pad = 0.34 + (s.activeScale - 1) * (s.lineHeight * 0.5 + 0.34);
@@ -254,18 +275,25 @@
         au.load();
         const want = prev && prev.audio && prev.audio.url === akey;
         if (!want) { base = 0; playing = false; }
+        ensureSpectrum(akey);
       } else {
         hasAudio = false;
         au.removeAttribute('src');
         au.load();
+        if (!EXPORT_MODE) { specData = null; specKey = ''; }
       }
     }
+
+    // 导出窗口直接用主进程发来的频谱表，不重新解码（放在音频分支之后，避免被清掉）
+    if (EXPORT_MODE && s.spectrum) specData = s.spectrum;
 
     if (prev && prev.activeScale !== s.activeScale) measure();
     if (prev && (prev.fontFamily !== s.fontFamily || prev.fontSize !== s.fontSize ||
         prev.lineHeight !== s.lineHeight || prev.letterSpacing !== s.letterSpacing ||
         prev.fontWeight !== s.fontWeight || prev.maxWidth !== s.maxWidth ||
-        prev.showTranslation !== s.showTranslation || prev.uiScale !== s.uiScale)) {
+        prev.showTranslation !== s.showTranslation || prev.uiScale !== s.uiScale ||
+        prev.specOn !== s.specOn || prev.specHeight !== s.specHeight ||
+        !!prev.audio !== !!s.audio)) {
       clearTimeout(applyState._mt);
       applyState._mt = setTimeout(() => { measure(); jumpScroll = true; }, 60);
     }
@@ -374,6 +402,7 @@
       }
     }
     listEl.style.transform = `translate3d(0,${sy.toFixed(2)}px,0)`;
+    drawSpec(t);
   }
 
   function scrollAt(t, s) {
@@ -392,10 +421,241 @@
     return cur + (syv - cur) * Math.exp(-k * (t - prevT));
   }
 
+  /* ---------------- 底部频谱 ---------------- */
+  const SPEC_BANDS = 64;
+  const SPEC_FPS = 60;
+  const SPEC_N = 2048;
+
+  // 固定长度 2048 的 radix-2 FFT + 汉宁窗
+  const specFFT = (() => {
+    const N = SPEC_N, half = N >> 1;
+    const rev = new Uint16Array(N);
+    for (let i = 0; i < N; i++) {
+      let x = i, r = 0;
+      for (let b = 0; b < 11; b++) { r = (r << 1) | (x & 1); x >>= 1; }
+      rev[i] = r;
+    }
+    const tw = new Float32Array(half * 2);
+    for (let i = 0; i < half; i++) {
+      tw[i * 2] = Math.cos((-2 * Math.PI * i) / N);
+      tw[i * 2 + 1] = Math.sin((-2 * Math.PI * i) / N);
+    }
+    const win = new Float32Array(N);
+    for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
+    const re = new Float32Array(N);
+    const im = new Float32Array(N);
+    return function (pcm, center) {
+      const start = center - half;
+      const len = pcm.length;
+      for (let i = 0; i < N; i++) {
+        const s = start + i;
+        const v = s >= 0 && s < len ? pcm[s] * win[i] : 0;
+        re[rev[i]] = v;
+        im[rev[i]] = 0;
+      }
+      for (let size = 2; size <= N; size <<= 1) {
+        const h = size >> 1, step = N / size;
+        for (let i = 0; i < N; i += size) {
+          for (let j = 0, k = 0; j < h; j++, k += step) {
+            const c = tw[k * 2], sn = tw[k * 2 + 1];
+            const l = i + j, r = l + h;
+            const tr = re[r] * c - im[r] * sn;
+            const ti = re[r] * sn + im[r] * c;
+            re[r] = re[l] - tr;
+            im[r] = im[l] - ti;
+            re[l] += tr;
+            im[l] += ti;
+          }
+        }
+      }
+      return { re, im };
+    };
+  })();
+
+  function ensureSpectrum(url) {
+    if (EXPORT_MODE || specBusy || !url) return;
+    if (specData && specData.key === url) return;
+    specKey = url;
+    specBusy = true;
+    analyzeSpectrum(url)
+      .then((t) => {
+        if (!t || specKey !== url) return;
+        specData = t;
+        // 交给主进程缓存，导出窗口直接复用，不重复解码
+        window.lo.setSpectrum({
+          key: url,
+          sampleRate: t.sampleRate,
+          channels: t.channels,
+          duration: t.duration,
+          bands: t.bands,
+          fps: t.fps,
+          frames: t.frames,
+          data: t.data,
+        });
+      })
+      .catch((e) => console.warn('频谱分析失败：', e && e.message))
+      .finally(() => { specBusy = false; });
+  }
+
+  async function analyzeSpectrum(url) {
+    const info = await window.lo.audioPcm();     // {sampleRate, channels, duration, pcm}
+    if (!info || !info.pcm || !info.pcm.length) throw new Error('没有音频数据');
+
+    const sr = info.sampleRate;
+    const pcm = info.pcm;
+    const nyq = sr / 2;
+    const bands = SPEC_BANDS;
+    const frames = Math.max(1, Math.floor(info.duration * SPEC_FPS));
+    const hop = sr / SPEC_FPS;
+
+    // 20Hz → Nyquist 的对数分段
+    const edge = new Uint16Array(bands + 1);
+    for (let b = 0; b <= bands; b++) {
+      const f = 20 * Math.pow(nyq / 20, b / bands);
+      edge[b] = Math.min(SPEC_N / 2 - 2, Math.max(1, Math.round((f / nyq) * (SPEC_N / 2))));
+    }
+    for (let b = 1; b <= bands; b++) {
+      if (edge[b] <= edge[b - 1]) edge[b] = edge[b - 1] + 1;
+    }
+
+    const raw = new Float32Array(frames * bands);
+    for (let fi = 0; fi < frames; fi++) {
+      if (specKey !== url) return null;
+      const { re, im } = specFFT(pcm, Math.round(fi * hop));
+      const off = fi * bands;
+      for (let b = 0; b < bands; b++) {
+        let m = 0;
+        const s = edge[b], e = edge[b + 1];
+        for (let k = s; k < e; k++) {
+          const p = re[k] * re[k] + im[k] * im[k];
+          if (p > m) m = p;
+        }
+        raw[off + b] = Math.sqrt(m);
+      }
+      if ((fi & 63) === 0) await new Promise((r) => setTimeout(r, 0));
+    }
+
+    // 归一化基准取 98% 分位，避免个别爆音把整体压暗
+    const sample = [];
+    for (let i = 0; i < raw.length; i += 37) sample.push(raw[i]);
+    sample.sort((a, b) => a - b);
+    let base = sample[Math.floor(sample.length * 0.92)] || 0;
+    if (!(base > 1e-6)) base = Math.max(1e-6, sample[sample.length - 1] || 1e-6);
+
+    // 时间维度平滑（慢衰减），保证任意帧可独立取值
+    const data = new Uint8Array(frames * bands);
+    const decay = Math.exp(-1 / (0.13 * SPEC_FPS));
+    const prevRow = new Float32Array(bands);
+    for (let fi = 0; fi < frames; fi++) {
+      const off = fi * bands;
+      for (let b = 0; b < bands; b++) {
+        let v = raw[off + b] / base;
+        if (fi > 0 && prevRow[b] * decay > v) v = prevRow[b] * decay;
+        if (v > 1) v = 1;
+        prevRow[b] = v;
+        data[off + b] = Math.round(255 * Math.pow(v, 0.8));
+      }
+    }
+
+    return {
+      key: url,
+      sampleRate: sr,
+      channels: info.channels,
+      duration: info.duration,
+      bands,
+      fps: SPEC_FPS,
+      frames,
+      data,
+    };
+  }
+
+  window.__specInfo = () => (specData ? {
+    bands: specData.bands,
+    frames: specData.frames,
+    fps: specData.fps,
+    rate: specData.sampleRate,
+    scale: specShowScale,
+    k: specK,
+    type: specData.data && specData.data.constructor && specData.data.constructor.name,
+    len: specData.data && specData.data.length,
+  } : null);
+
+  function specRoundRect(c, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2);
+    if (c.roundRect) { c.roundRect(x, y, w, h, rr); return; }
+    c.moveTo(x + rr, y);
+    c.arcTo(x + w, y, x + w, y + h, rr);
+    c.arcTo(x + w, y + h, x, y + h, rr);
+    c.arcTo(x, y + h, x, y, rr);
+    c.arcTo(x, y, x + w, y, rr);
+    c.closePath();
+  }
+
+  function drawSpec(t) {
+    const W = specEl.clientWidth;
+    const H = specEl.clientHeight;
+    if (!W || !H) return;
+    const dpr = window.devicePixelRatio || 1;
+    const bw = Math.round(W * dpr), bh = Math.round(H * dpr);
+    if (specEl.width !== bw || specEl.height !== bh) {
+      specEl.width = bw;
+      specEl.height = bh;
+    }
+    specCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    specCtx.clearRect(0, 0, W, H);
+    if (!specData || !specData.data) return;
+
+    const bands = specData.bands;
+    const frames = specData.frames;
+    let fi = Math.round(t * specData.fps);
+    if (!(fi >= 0)) fi = 0;
+    if (fi > frames - 1) fi = frames - 1;
+
+    const baseY = H - 2;
+    const maxH = H - 5;
+    const slot = W / bands;
+    const gap = Math.max(1, slot * 0.34);
+    const w = Math.max(1, slot - gap);
+    const off = fi * bands;
+
+    specCtx.globalAlpha = specAlpha;
+    specCtx.fillStyle = specColor;
+    for (let i = 0; i < bands; i++) {
+      const v = (specData.data[off + i] / 255) * specDecay;
+      const h = Math.max(1.2, v * maxH);
+      specCtx.beginPath();
+      specRoundRect(specCtx, i * slot + gap / 2, baseY - h, w, h, 2.5);
+      specCtx.fill();
+    }
+    specCtx.globalAlpha = 1;
+
+    if (specShowScale && specData.sampleRate) {
+      const fs = Math.max(11, Math.min(22, Math.round(H * 0.08 * specK)));
+      specCtx.font = `${fs}px "Microsoft YaHei UI", sans-serif`;
+      specCtx.lineWidth = Math.max(2, Math.round(2.5 * specK));
+      specCtx.strokeStyle = 'rgba(0,0,0,0.72)';
+      specCtx.fillStyle = '#ffffff';
+      specCtx.globalAlpha = Math.min(0.9, specAlpha);
+      specCtx.textBaseline = 'bottom';
+      const pad = Math.max(5, Math.round(7 * specK));
+      const y = H - pad * 0.5;
+      specCtx.textAlign = 'left';
+      specCtx.strokeText('20 Hz', pad, y);
+      specCtx.fillText('20 Hz', pad, y);
+      specCtx.textAlign = 'right';
+      const label = (specData.sampleRate / 2000).toFixed(1) + ' kHz';
+      specCtx.strokeText(label, W - pad, y);
+      specCtx.fillText(label, W - pad, y);
+      specCtx.globalAlpha = 1;
+    }
+  }
+
   function frame() {
     const nw = nowSec();
     const dt = Math.min(0.06, Math.max(0.001, nw - lastFrame));
     lastFrame = nw;
+    // 暂停后频谱在 0.8 秒内衰减到平线
+    specDecay = playing ? 1 : Math.max(0, specDecay - dt / 0.8);
     if (state) {
       draw(curT() + (state.offset || 0), false, dt);
       sendTime();

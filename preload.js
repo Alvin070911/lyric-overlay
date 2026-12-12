@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('lo', {
   exportCancel: () => ipcRenderer.send('export:cancel'),
   onExportProgress: (cb) => ipcRenderer.on('export:progress', (_e, d) => cb(d)),
 
+  audioPcm: () => ipcRenderer.invoke('audio:pcm'),
+  setSpectrum: (d) => ipcRenderer.send('spectrum:set', d),
+
   getFilePath: (f) => {
     try { return webUtils.getPathForFile(f); } catch (e) { return null; }
   },

@@ -54,6 +54,7 @@ body {
 #lyr {
   position: absolute;
   inset: 0;
+  bottom: var(--spec-h, 0px);
   z-index: 2;
   overflow: hidden;
   opacity: 0;
@@ -194,6 +195,20 @@ body.editing::before {
   pointer-events: none;
 }
 body.editing #lyr { cursor: move; }
+
+/* 底部频谱 */
+#spec {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: var(--spec-h, 0px);
+  z-index: 3;
+  pointer-events: none;
+  display: none;
+}
+body.spec-on #spec { display: block; }
 
 /* 鼠标穿透时全部不可交互 */
 body.through { pointer-events: none; }

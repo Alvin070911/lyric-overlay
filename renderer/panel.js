@@ -95,7 +95,24 @@
       if (typeof v === 'number') el.value = Math.round(v);
     });
     refreshOutputs();
+    syncSpec(s);
     $('#btnPlay').textContent = (window.__playing ? '❚❚ 暂停' : '▶ 播放');
+  }
+
+  function syncSpec(s) {
+    const auto = !s.specColor || s.specColor === 'auto';
+    $('#specColorAuto').checked = auto;
+    const pick = $('#specColorPick');
+    pick.disabled = auto;
+    if (!auto) pick.value = s.specColor;
+
+    const el = $('#audioInfo');
+    if (!s.audio) { el.textContent = '音源 未加载（频谱只有导入音频后才会动）'; return; }
+    const ai = s.audioInfo;
+    if (!ai) { el.textContent = '音源 分析中…'; return; }
+    const khz = (ai.sampleRate / 1000).toFixed(1);
+    const ch = ai.channels === 1 ? '单声道' : ai.channels === 2 ? '立体声' : ai.channels + ' 声道';
+    el.textContent = `音源 ${khz} kHz · ${ch} · ${fmtTime(ai.duration)}`;
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -141,6 +158,16 @@
       $$('[data-hex]').forEach((el) => {
         if (el.dataset.hex === 'colorHl' || el.dataset.hex === 'colorMain') el.value = c.toUpperCase();
       });
+    });
+
+    // 频谱颜色
+    $('#specColorAuto').addEventListener('change', (e) => {
+      if (e.target.checked) patch({ specColor: 'auto' });
+      else patch({ specColor: $('#specColorPick').value || '#ffffff' });
+    });
+    $('#specColorPick').addEventListener('input', (e) => {
+      if ($('#specColorAuto').checked) return;
+      patch({ specColor: e.target.value });
     });
 
     // 标签页

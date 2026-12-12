@@ -50,6 +50,14 @@ const DEFAULT_STATE = {
   bgMode: 'transparent',
   bgColor: '#000000',
   bgOpacity: 0.55,
+  // 底部频谱
+  specOn: true,
+  specHeight: 72,
+  specBands: 48,
+  specColor: 'auto',
+  specOpacity: 0.9,
+  specShowScale: false,
+  audioInfo: null,
   // 时间轴
   offset: 0,
   // 窗口
@@ -67,6 +75,7 @@ let overlayWin = null;
 let panelWin = null;
 let saveTimer = null;
 let quitting = false;
+let spectrumCache = null;   // {key,sampleRate,channels,duration,bands,fps,frames,data}
 
 /* ---------------- 读写状态 ---------------- */
 function loadState() {
@@ -131,6 +140,8 @@ function setAudio(p, name) {
   if (!p) return;
   try {
     state.audio = { path: p, name: name || path.basename(p), url: pathToFileURL(p).href };
+    state.audioInfo = null;
+    spectrumCache = null;
     broadcast();
     persist();
   } catch (e) {
@@ -309,6 +320,58 @@ const ALPHA_LUT = (() => {
 
 let exportJob = null;
 
+// 用 ffmpeg 读原始采样率并解成单声道 float32，供频谱分析（decodeAudioData 会重采样，拿不到真实采样率）
+function readAudioPcm(file) {
+  return new Promise((resolve, reject) => {
+    if (!fs.existsSync(FFMPEG)) { reject(new Error('缺少 bin/ffmpeg.exe')); return; }
+    const probe = spawn(FFMPEG, ['-hide_banner', '-i', file], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let info = '';
+    probe.stderr.on('data', (d) => { info += d.toString(); });
+    probe.on('error', (e) => reject(e));
+    probe.on('close', () => {
+      const hm = info.match(/(\d{4,6})\s*Hz/);
+      const sampleRate = hm ? parseInt(hm[1], 10) : 48000;
+      const am = info.match(/Audio:[^\n]*?(\d{4,6})\s*Hz,\s*([^,\n]+)/);
+      let channels = 2;
+      if (am) channels = /mono/i.test(am[2]) ? 1 : /stereo/i.test(am[2]) ? 2 : 2;
+      const dm = info.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
+      const dur = dm ? +dm[1] * 3600 + +dm[2] * 60 + parseFloat(dm[3]) : 0;
+
+      const dec = spawn(FFMPEG, [
+        '-hide_banner', '-loglevel', 'error', '-i', file,
+        '-ac', '1', '-f', 'f32le', '-',
+      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const chunks = [];
+      let err = '';
+      dec.stdout.on('data', (d) => chunks.push(d));
+      dec.stderr.on('data', (d) => { err += d.toString(); });
+      dec.on('error', (e) => reject(e));
+      dec.on('close', (code) => {
+        if (code !== 0) { reject(new Error('解码失败：' + err.slice(-200))); return; }
+        const buf = Buffer.concat(chunks);
+        const n = Math.floor(buf.length / 4);
+        const pcm = new Float32Array(n);
+        new Uint8Array(pcm.buffer).set(buf.subarray(0, n * 4));
+        resolve({
+          sampleRate,
+          channels,
+          duration: dur || n / sampleRate,
+          pcm,
+        });
+      });
+    });
+  });
+}
+
+async function waitSpectrum(key, ms) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (spectrumCache && spectrumCache.key === key) return true;
+    await sleep(180);
+  }
+  return false;
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function sendProgress(data) {
@@ -461,11 +524,17 @@ async function startExport(opts) {
   }
   const uiScale = Math.max(0.4, Math.min(6, height / Math.max(200, srcH)));
 
+  // 频谱：等分析结果，导出窗口复用同一份表，保证画面和预览一致
+  if (state.specOn && state.audio && state.audio.url) {
+    await waitSpectrum(state.audio.url, 12000);
+  }
+
   const exportState = Object.assign({}, state, {
     bgMode: opts.transparent === false ? state.bgMode : 'transparent',
     audio: null,
     offset: state.offset || 0,
     uiScale,
+    spectrum: (spectrumCache && state.audio && spectrumCache.key === state.audio.url) ? spectrumCache : null,
   });
 
   const per = Math.ceil(total / lanes);
@@ -844,6 +913,23 @@ function setupIPC() {
 
   ipcMain.handle('export:start', (e, opts) => startExport(opts || {}));
   ipcMain.on('export:cancel', () => cancelExport());
+
+  ipcMain.handle('audio:pcm', async () => {
+    if (!state.audio || !state.audio.path) return null;
+    try {
+      return await readAudioPcm(state.audio.path);
+    } catch (e) {
+      console.error('读取音频失败', e);
+      return null;
+    }
+  });
+
+  ipcMain.on('spectrum:set', (e, d) => {
+    if (!d || !d.data || !d.key) return;
+    spectrumCache = d;
+    state.audioInfo = { sampleRate: d.sampleRate, channels: d.channels, duration: d.duration };
+    broadcast();
+  });
 }
 
 /* ---------------- 生命周期 ---------------- */
