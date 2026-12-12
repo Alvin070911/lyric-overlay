@@ -152,7 +152,7 @@
     specColor = (s.specColor && s.specColor !== 'auto') ? s.specColor : s.colorHl;
     specAlpha = typeof s.specOpacity === 'number' ? s.specOpacity : 0.9;
     specShowScale = !!s.specShowScale;
-    specShape = (s.specShape === 'center' || s.specShape === 'lr' || s.specShape === 'both')
+    specShape = ['center', 'lr', 'lrin', 'both', 'bothin'].indexOf(s.specShape) >= 0
       ? s.specShape : 'bottom';
     specK = k;
     const gv = Number(s.specGain);
@@ -710,8 +710,9 @@
     if (fi > frames - 1) fi = frames - 1;
 
     const baseY = H - 2;
-    const mirV = specShape === 'center' || specShape === 'both';   // 上下镜像
-    const mirH = specShape === 'lr' || specShape === 'both';       // 左右镜像
+    const mirV = specShape === 'center' || specShape === 'both' || specShape === 'bothin';   // 上下镜像
+    const mirH = specShape === 'lr' || specShape === 'lrin' || specShape === 'both' || specShape === 'bothin';   // 左右镜像
+    const lowMid = specShape === 'lrin' || specShape === 'bothin';   // 低频在中间
     const centerY = H / 2;
     const maxH = mirV ? (H - 6) / 2 : H - 5;
     const slot = W / bands;
@@ -726,9 +727,12 @@
     const KNEE = 0.72;
     const span = 1 - KNEE;
     for (let i = 0; i < bands; i++) {
-      // 左右镜像时，两端是低频、中间是高频
+      // 左右镜像：低频在两侧（默认）或低频收在中间
       let src = i;
-      if (mirH) src = Math.round((1 - Math.abs(i - halfBar) / halfBar) * (bands - 1));
+      if (mirH) {
+        const d = Math.abs(i - halfBar) / halfBar;   // 0 = 中间，1 = 两端
+        src = Math.round((lowMid ? d : 1 - d) * (bands - 1));
+      }
       let v = (specData.data[off + src] / 65535) * specDecay * specGain;
       if (specCurveArr) {
         const p = (src / (bands - 1)) * (specCurveArr.length - 1);
@@ -762,14 +766,16 @@
       specCtx.textBaseline = 'bottom';
       const pad = Math.max(5, Math.round(7 * specK));
       const y = H - pad * 0.5;
+      // 镜像时两端与中间各标一个（低频在中间就反过来标）
+      const edgeF = mirH && lowMid ? hiF : loF;
+      const ctrF = mirH && lowMid ? loF : hiF;
       specCtx.textAlign = 'left';
-      specCtx.strokeText(fmt(loF), pad, y);
-      specCtx.fillText(fmt(loF), pad, y);
-      // 左右镜像时高频在中间，刻度也放在中间，否则放右端
+      specCtx.strokeText(fmt(edgeF), pad, y);
+      specCtx.fillText(fmt(edgeF), pad, y);
       specCtx.textAlign = mirH ? 'center' : 'right';
       const hiX = mirH ? W / 2 : W - pad;
-      specCtx.strokeText(fmt(hiF), hiX, y);
-      specCtx.fillText(fmt(hiF), hiX, y);
+      specCtx.strokeText(fmt(ctrF), hiX, y);
+      specCtx.fillText(fmt(ctrF), hiX, y);
       specCtx.globalAlpha = 1;
     }
   }
