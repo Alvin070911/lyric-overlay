@@ -543,9 +543,9 @@
     };
   }
 
-  // 按用户设定的区间和刻度，把幅度谱聚成 N 根柱子
-  function buildBands(raw, minHz, maxHz, scale) {
-    const bands = SPEC_BANDS;
+  // 按用户设定的区间、刻度和柱数，把幅度谱聚成 N 根柱子
+  function buildBands(raw, minHz, maxHz, scale, bandCount) {
+    const bands = Math.max(8, Math.min(192, Math.round(Number(bandCount)) || SPEC_BANDS));
     const nyq = raw.sampleRate / 2;
     const bins = raw.bins;
     let lo = Math.max(0, Math.min(nyq - 5, Number(minHz) || 0));
@@ -553,32 +553,41 @@
     if (hi < lo + 5) hi = Math.min(nyq, lo + 5);
     if (scale !== 'linear' && lo < 1) lo = 1;   // 对数刻度在 0 处不成立
 
-    const f2bin = (f) => Math.max(0, Math.min(bins - 1, Math.round((f / nyq) * bins)));
-    const edge = new Uint16Array(bands + 1);
-    for (let b = 0; b <= bands; b++) {
-      const r = b / bands;
-      const f = scale === 'linear' ? lo + (hi - lo) * r : lo * Math.pow(hi / lo, r);
-      edge[b] = f2bin(f);
-    }
-    for (let b = 1; b <= bands; b++) {
-      if (edge[b] <= edge[b - 1]) edge[b] = Math.min(bins - 1, edge[b - 1] + 1);
-    }
+    const fAt = (r) => (scale === 'linear' ? lo + (hi - lo) * r : lo * Math.pow(hi / lo, r));
+    const posOf = (f) => Math.max(0, Math.min(bins - 1, (f / nyq) * bins));   // 浮点 bin 位置
 
     const frames = raw.frames;
+    const mag = raw.mag;
     const data = new Uint8Array(frames * bands);
     const decay = Math.exp(-1 / (0.13 * raw.fps));
     const prevRow = new Float32Array(bands);
+
     for (let fi = 0; fi < frames; fi++) {
       const off = fi * bands;
       const moff = fi * bins;
       for (let b = 0; b < bands; b++) {
-        let m = 0;
-        const s = edge[b], e = edge[b + 1];
-        for (let k = s; k < e; k++) {
-          const v = raw.mag[moff + k];
-          if (v > m) m = v;
+        const pl = posOf(fAt(b / bands));
+        const ph = posOf(fAt((b + 1) / bands));
+        let v;
+        if (ph - pl < 1) {
+          // 柱子比频点还窄：在中心位置对相邻两个 bin 线性插值，
+          // 否则多根柱子会共用同一个 bin，出现一段段重复的台阶
+          const p = (pl + ph) / 2;
+          const i0 = Math.min(bins - 1, Math.max(0, Math.floor(p)));
+          const i1 = Math.min(bins - 1, i0 + 1);
+          const t = p - Math.floor(p);
+          v = (mag[moff + i0] * (1 - t) + mag[moff + i1] * t) / 255;
+        } else {
+          // 覆盖多个频点时取峰值，保证画面有起伏（取平均会整体发闷）
+          let m = 0;
+          const s0 = Math.floor(pl);
+          const s1 = Math.max(s0 + 1, Math.ceil(ph));
+          for (let k = s0; k < s1; k++) {
+            const val = mag[moff + k];
+            if (val > m) m = val;
+          }
+          v = m / 255;
         }
-        let v = m / 255;
         if (fi > 0 && prevRow[b] * decay > v) v = prevRow[b] * decay;
         prevRow[b] = v;
         data[off + b] = Math.round(255 * v);
@@ -617,16 +626,17 @@
     });
   }
 
-  // 区间/刻度变了就重新聚合（不重新解码和 FFT）
+  // 区间/刻度/柱数变了就重新聚合（不重新解码和 FFT）
   function applySpecRange(s) {
     if (EXPORT_MODE || !specRaw) return;
     const minHz = Number(s.specMinHz) || 0;
     const maxHz = Number(s.specMaxHz) || 0;
     const scale = s.specScale === 'linear' ? 'linear' : 'log';
-    const key = minHz + '|' + maxHz + '|' + scale;
+    const bands = Math.max(8, Math.min(192, Math.round(Number(s.specBands)) || SPEC_BANDS));
+    const key = minHz + '|' + maxHz + '|' + scale + '|' + bands;
     if (key === specRangeKey) return;
     specRangeKey = key;
-    specData = buildBands(specRaw, minHz, maxHz, scale);
+    specData = buildBands(specRaw, minHz, maxHz, scale, bands);
     pushSpectrum();
   }
 

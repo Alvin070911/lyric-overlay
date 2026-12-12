@@ -56,6 +56,7 @@ const DEFAULT_STATE = {
   specMinHz: 20,
   specMaxHz: 0,
   specScale: 'log',
+  specBands: 64,
   specColor: 'auto',
   specOpacity: 0.9,
   specShowScale: false,
