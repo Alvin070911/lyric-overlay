@@ -149,6 +149,8 @@ window.__specInfo()           // 频谱表状态，调试用
 - 显示用的 64 根柱子由 `buildBands(raw, minHz, maxHz, scale)` 现算：改区间/刻度只重新聚合，不重新解码和 FFT（约 50ms）
 - 区间参数：`specMinHz`（可 0）/ `specMaxHz`（0 = 自动到 Nyquist）/ `specScale`（log / linear）/ `specBands`（32–128）。**对数刻度下 min 会被夹到 1Hz**——0 在对数轴上不成立，要真正的 0Hz 得用线性
 - 聚合规则：一根柱子覆盖 ≥1 个频点时取**峰值**（取平均会整体发闷）；覆盖不足 1 个频点时在中心位置对相邻两个频点**线性插值**——否则多根柱子会共用同一个 bin，出现一段段重复的台阶
+- 归一化用 **99.5% 分位 + 峰值余量**（`norm = peak/base`，最高 8 倍），幅度谱存 `Uint16`——用 Uint8 会在 255 处硬截断，低频一响就变成一排等高的墙，怎么调都救不回来
+- 绘制时乘 `specGain` 后过一道**软削波**（膝点 0.72，tanh）：峰值平滑趋近顶部而不是硬切，所以默认不会「顶满格」；灵敏度改的是绘制倍数，不触发重新分析
 - 表通过 `spectrum:set` 交给主进程缓存，导出时挂到 `exportState.spectrum`，各 lane 直接复用，不重复解码
 - **坑**：`exportState` 里 `audio: null`，`applyState` 的音频分支会把 `specData` 清空 → 赋值必须放在音频分支**之后**，且导出模式跳过清空
 - **坑**：`<canvas>` 是替换元素，`width:auto` 时用固有宽度而非 `left/right` 撑开 → CSS 必须写 `width: 100%`，否则第一帧定宽后就再也铺不满

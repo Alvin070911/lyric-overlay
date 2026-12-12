@@ -266,6 +266,12 @@
             <option value="128">128 根</option>
           </select>
         </label>
+        <label class="row">
+          <span>灵敏度</span>
+          <input type="range" data-k="specGain" min="0.3" max="3" step="0.05">
+          <b data-v="specGain"></b>
+        </label>
+        <div class="hintline">顶上发平就是灵敏度太高了，往左拉一点；内置软削波，峰值会平滑收口、不会硬切</div>
         <div class="row">
           <span>颜色</span>
           <label class="check" style="flex:0 0 auto">

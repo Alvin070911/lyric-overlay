@@ -26,6 +26,7 @@
     scrollSpeed: (v) => Number(v).toFixed(1),
     bgOpacity: (v) => Math.round(v * 100) + '%',
     volume: (v) => Math.round(Number(v) * 100) + '%',
+    specGain: (v) => Number(v).toFixed(2) + '×',
   };
 
   const RESET_STYLE = {

@@ -36,6 +36,7 @@
   let specColor = '#ffffff';
   let specAlpha = 0.9;
   let specDecay = 1;          // 暂停时衰减到 0
+  let specGain = 1;           // 灵敏度（画的时候乘，改它不用重算数据）
   let specShowScale = false;
   let specK = 1;
   let specKey = '';
@@ -150,6 +151,8 @@
     specAlpha = typeof s.specOpacity === 'number' ? s.specOpacity : 0.9;
     specShowScale = !!s.specShowScale;
     specK = k;
+    const gv = Number(s.specGain);
+    specGain = gv > 0 ? Math.max(0.2, Math.min(3, gv)) : 1;
 
     // 行内边距：预留放大的余量，避免大字压到相邻行（em 相对 .ln 的 16px，所以这里只乘缩放系数）
     const pad = 0.34 + (s.activeScale - 1) * (s.lineHeight * 0.5 + 0.34);
@@ -526,14 +529,16 @@
     const sample = [];
     for (let i = 0; i < raw.length; i += 37) sample.push(raw[i]);
     sample.sort((a, b) => a - b);
-    let base = sample[Math.floor(sample.length * 0.92)] || 0;
+    let base = sample[Math.floor(sample.length * 0.995)] || 0;
     if (!(base > 1e-6)) base = Math.max(1e-6, sample[sample.length - 1] || 1e-6);
 
-    const mag = new Uint8Array(frames * bins);
+    // 峰值可能远高于基准，留出 1–8 倍的余量用 16 位存，不再一刀切成 255
+    const norm = Math.min(8, Math.max(1, (sample[sample.length - 1] || 0) / base));
+    const mag = new Uint16Array(frames * bins);
     for (let i = 0; i < raw.length; i++) {
-      let v = raw[i] / base;
+      let v = raw[i] / base / norm;
       if (v > 1) v = 1;
-      mag[i] = Math.round(255 * Math.pow(v, 0.8));
+      mag[i] = Math.round(65535 * Math.pow(v, 0.8));
     }
 
     return {
@@ -545,6 +550,7 @@
       frames,
       bins,
       mag,
+      norm,
     };
   }
 
@@ -563,7 +569,7 @@
 
     const frames = raw.frames;
     const mag = raw.mag;
-    const data = new Uint8Array(frames * bands);
+    const data = new Uint16Array(frames * bands);
     const decay = Math.exp(-1 / (0.13 * raw.fps));
     const prevRow = new Float32Array(bands);
 
@@ -581,7 +587,7 @@
           const i0 = Math.min(bins - 1, Math.max(0, Math.floor(p)));
           const i1 = Math.min(bins - 1, i0 + 1);
           const t = p - Math.floor(p);
-          v = (mag[moff + i0] * (1 - t) + mag[moff + i1] * t) / 255;
+          v = (mag[moff + i0] * (1 - t) + mag[moff + i1] * t) / 65535;
         } else {
           // 覆盖多个频点时取峰值，保证画面有起伏（取平均会整体发闷）
           let m = 0;
@@ -591,11 +597,11 @@
             const val = mag[moff + k];
             if (val > m) m = val;
           }
-          v = m / 255;
+          v = m / 65535;
         }
         if (fi > 0 && prevRow[b] * decay > v) v = prevRow[b] * decay;
         prevRow[b] = v;
-        data[off + b] = Math.round(255 * v);
+        data[off + b] = Math.round(65535 * v);
       }
     }
 
@@ -611,6 +617,7 @@
       lo,
       hi,
       scale,
+      norm: raw.norm || 1,
     };
   }
 
@@ -627,6 +634,7 @@
       lo: specData.lo,
       hi: specData.hi,
       scale: specData.scale,
+      norm: specData.norm,
       data: specData.data,
     });
   }
@@ -699,8 +707,12 @@
 
     specCtx.globalAlpha = specAlpha;
     specCtx.fillStyle = specColor;
+    // 软削波：超过膝点后平滑趋近 1，不会一排柱子齐齐顶到天花板
+    const KNEE = 0.72;
+    const span = 1 - KNEE;
     for (let i = 0; i < bands; i++) {
-      const v = (specData.data[off + i] / 255) * specDecay;
+      let v = (specData.data[off + i] / 65535) * specDecay * specGain;
+      if (v > KNEE) v = KNEE + span * Math.tanh((v - KNEE) / span);
       const h = Math.max(1.2, v * maxH);
       specCtx.beginPath();
       specRoundRect(specCtx, i * slot + gap / 2, baseY - h, w, h, 2.5);
